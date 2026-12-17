@@ -16,6 +16,7 @@ final class PantryViewModel {
             guard zipCode != oldValue else { return }
             PantryStorage.saveZipCode(zipCode)
             invalidateLivePrices()
+            analyze()
         }
     }
     var selectedStores: Set<String>
@@ -202,6 +203,7 @@ final class PantryViewModel {
             return
         }
 
+        let signature = livePriceRequestSignature
         isSearchingProducts = true
         defer { isSearchingProducts = false }
 
@@ -212,7 +214,7 @@ final class PantryViewModel {
                 zip: zipCode,
                 limit: limit
             )
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, signature == livePriceRequestSignature else { return }
             remoteProductSearchQuery = normalizedQuery
             remoteProductSearchResults = results
         } catch {
@@ -267,6 +269,13 @@ final class PantryViewModel {
                     limit: limitPerItem
                 )
             } catch {
+                guard !Task.isCancelled, requestSignature == livePriceRequestSignature else { return }
+                if results.isEmpty, case BackendClientError.serverMessage = error {
+                    invalidateLivePrices()
+                    analyze()
+                    livePriceStatus = error.localizedDescription
+                    return
+                }
                 failedSearches += 1
             }
         }
@@ -490,12 +499,14 @@ final class PantryViewModel {
             listEntries.activeNoteText,
             zipCode.trimmingCharacters(in: .whitespacesAndNewlines),
             selectedStoreList.sorted().joined(separator: ","),
+            activeUserID ?? "",
             backendConfiguration.mode.rawValue,
             backendConfiguration.baseURL,
         ].joined(separator: "|")
     }
 
     private func invalidateLivePrices() {
+        remoteProductSearchResults = []
         liveCatalogOffers = []
         livePriceStatus = nil
         lastLivePriceRefreshAt = nil

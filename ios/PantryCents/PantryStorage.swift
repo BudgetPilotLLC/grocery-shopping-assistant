@@ -119,8 +119,8 @@ enum PantryStorage {
         UserDefaults.standard.removeObject(forKey: Key.backendToken)
 
         return PantryBackendConfiguration(
-            mode: ConnectionMode(rawValue: UserDefaults.standard.string(forKey: Key.connectionMode) ?? "")
-                ?? .thisDevice,
+            mode: UserDefaults.standard.string(forKey: Key.connectionMode) == ConnectionMode.thisDevice.rawValue
+                ? .thisDevice : .supabase,
             baseURL: PantryInput.limited(
                 UserDefaults.standard.string(forKey: Key.backendBaseURL) ?? "",
                 to: PantryInput.maxBackendURLLength

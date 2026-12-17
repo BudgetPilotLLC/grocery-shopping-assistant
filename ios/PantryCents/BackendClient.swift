@@ -80,8 +80,20 @@ struct BackendClient {
         query: String,
         stores: [String],
         zip: String,
-        limit: Int
+        limit: Int,
+        auth: PantryAuthConfiguration = .fromBundle()
     ) throws -> URLRequest {
+        let hosted = configuration.mode == .supabase
+        let zip = zip.trimmingCharacters(in: .whitespacesAndNewlines)
+        if hosted {
+            guard stores.contains("Kroger") else { throw BackendClientError.serverMessage("Select Kroger for live prices.") }
+            guard zip.range(of: #"^[0-9]{5}$"#, options: .regularExpression) != nil else {
+                throw BackendClientError.serverMessage("Enter a five-digit ZIP code.")
+            }
+            guard !userAccessToken.isEmpty, !auth.supabaseAnonKey.isEmpty else {
+                throw BackendClientError.serverMessage("Sign in again to load prices.")
+            }
+        }
         guard var components = configuration.productSearchURL.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }) else {
             throw BackendClientError.missingBaseURL
         }
@@ -93,7 +105,7 @@ struct BackendClient {
         if !zip.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             queryItems.append(URLQueryItem(name: "zip", value: zip))
         }
-        queryItems.append(contentsOf: stores.map { URLQueryItem(name: "store", value: $0) })
+        queryItems.append(contentsOf: (hosted ? ["Kroger"] : stores).map { URLQueryItem(name: "store", value: $0) })
         components.queryItems = queryItems
 
         guard let url = components.url else {
@@ -101,7 +113,10 @@ struct BackendClient {
         }
         var request = URLRequest(url: url)
         let token = configuration.token.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !token.isEmpty {
+        if hosted {
+            request.setValue(auth.supabaseAnonKey, forHTTPHeaderField: "apikey")
+            request.timeoutInterval = 18
+        } else if !token.isEmpty {
             request.setValue(token, forHTTPHeaderField: "X-Grocery-Token")
         }
         let accessToken = userAccessToken.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -66,7 +66,7 @@ enum PricingEngine {
         for item in items {
             let matches = allOffers
                 .map { matchOffer(item: item, offer: $0) }
-                .filter { $0.score >= 0.18 }
+                .filter { $0.score >= 0.18 && $0.packageCount > 0 }
                 .sorted {
                     if $0.totalPrice != $1.totalPrice {
                         return $0.totalPrice < $1.totalPrice
@@ -130,8 +130,11 @@ enum PricingEngine {
             score += 0.25
         }
 
+        if offer.notes == "Live provider price" && !itemTokens.isSubset(of: offerTokens) && !loweredAliases.contains(loweredName) {
+            score = 0
+        }
         let packageCount = packagesNeeded(item: item, offer: offer)
-        let totalPrice = (offer.price * Double(packageCount)).roundedToCents()
+        let totalPrice = (offer.price * 100).rounded() * Double(packageCount) / 100
         return MatchedOffer(
             offer: offer,
             score: score,
@@ -185,7 +188,7 @@ enum PricingEngine {
     static func liveCatalogOffers(from results: [ProductSearchResult]) -> [CatalogOffer] {
         var seen = Set<String>()
         return results.compactMap { result in
-            guard result.dataSource == "store_api",
+            guard ["store_api", "live"].contains(result.dataSource),
                   let price = result.price,
                   price.isFinite, price > 0,
                   !result.zip.isEmpty, result.zip.lowercased() != "sample",
@@ -216,13 +219,14 @@ enum PricingEngine {
                 servings = 0
             }
 
+            let size = packageSize(result.packageDescription)
             return CatalogOffer(
                 store: result.store,
                 product: result.name,
                 category: result.category,
                 aliases: aliases,
-                sizeQuantity: 1,
-                sizeUnit: "item",
+                sizeQuantity: size.0,
+                sizeUnit: size.1,
                 packageDescription: result.packageDescription,
                 price: price,
                 servings: servings,
@@ -237,8 +241,27 @@ enum PricingEngine {
         }
     }
 
+    static func packageSize(_ description: String) -> (Double, String) {
+        let text = description.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let unknown = (1.0, "unknown")
+        let pattern = #"^(?:(\d+)\s*(?:x|×|ct\s*/|pk\s*/)\s*)?(\d+(?:\.\d+)?)(?:/(\d+))?\s*([a-z_ ]+)$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return unknown }
+        func field(_ i: Int) -> String {
+            Range(match.range(at: i), in: text).map { String(text[$0]) } ?? ""
+        }
+        let quantity = (Double(field(1)) ?? 1) * (Double(field(2)) ?? 0) / (Double(field(3)) ?? 1)
+        let unit = GroceryParser.normalizeUnit(field(4))
+        guard quantity >= 0.001, quantity <= 100000,
+              baseAmount(quantity: quantity, unit: unit) != nil || countUnits.contains(unit) else { return unknown }
+        return (quantity, unit)
+    }
+
     private static func packagesNeeded(item: GroceryItem, offer: CatalogOffer) -> Int {
+        guard item.quantity.isFinite, item.quantity > 0, item.quantity <= 100000 else { return 0 }
+        if item.servingsRequested != nil && offer.servings <= 0 { return 0 }
         if let servingsRequested = item.servingsRequested, offer.servings > 0 {
+            guard servingsRequested > 0, servingsRequested / offer.servings <= 100000 else { return 0 }
             return max(1, Int(ceil(servingsRequested / offer.servings)))
         }
 
@@ -248,14 +271,16 @@ enum PricingEngine {
            let offerBase,
            requestedBase.unit == offerBase.unit,
            offerBase.quantity > 0 {
-            return max(1, Int(ceil(requestedBase.quantity / offerBase.quantity)))
+            let ratio = requestedBase.quantity / offerBase.quantity
+            guard ratio <= 100000 else { return 0 }
+            return max(1, Int(ceil(ratio - 4 * Double.ulpOfOne * ratio)))
         }
 
-        if countUnits.contains(item.unit), countUnits.contains(offer.sizeUnit), offer.sizeQuantity > 0 {
+        if item.unit == offer.sizeUnit, countUnits.contains(item.unit), offer.sizeQuantity > 0 {
             return max(1, Int(ceil(item.quantity / offer.sizeQuantity)))
         }
 
-        return max(1, Int(ceil(item.quantity)))
+        return item.unit == "item" ? max(1, Int(ceil(item.quantity))) : 0
     }
 
     private static func uniqueNonemptyStrings(_ values: [String]) -> [String] {
@@ -279,7 +304,7 @@ enum PricingEngine {
         if normalizedUnit == "dozen" {
             return (quantity * 12, "count")
         }
-        if normalizedUnit == "ct" {
+        if normalizedUnit == "ct" || normalizedUnit == "item" {
             return (quantity, "count")
         }
         return nil

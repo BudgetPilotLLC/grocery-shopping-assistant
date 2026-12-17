@@ -2,14 +2,19 @@ import Foundation
 
 enum ConnectionMode: String, CaseIterable, Identifiable {
     case thisDevice
+    case supabase
     case budgetPilotBackend
+
+    static var allCases: [Self] { [.supabase, .thisDevice] }
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
         case .thisDevice:
-            return "This Device"
+            return "Demo"
+        case .supabase:
+            return "Supabase"
         case .budgetPilotBackend:
             return "BudgetPilot"
         }
@@ -59,12 +64,15 @@ struct PantryBackendConfiguration: Equatable {
     }
 
     var productSearchURL: URL? {
+        if mode == .supabase {
+            return PantryAuthConfiguration.defaultSupabaseURL.appendingPathComponent("functions/v1/grocery-search")
+        }
         guard let normalizedBaseURL else { return nil }
         return BackendURL.endpoint("/api/products/search", baseURL: normalizedBaseURL)
     }
 
     var isBackendReady: Bool {
-        mode == .budgetPilotBackend && normalizedBaseURL != nil
+        mode == .supabase || (mode == .budgetPilotBackend && normalizedBaseURL != nil)
     }
 }
 

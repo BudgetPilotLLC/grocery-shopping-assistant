@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		111111111111111111111181 = {isa = PBXBuildFile; fileRef = 111111111111111111111081; };
+		111111111111111111111182 = {isa = PBXBuildFile; fileRef = 111111111111111111111082; };
 		111111111111111111111101 /* PantryCentsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111111111111111111111001 /* PantryCentsApp.swift */; };
 		111111111111111111111102 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111111111111111111111002 /* Models.swift */; };
 		111111111111111111111103 /* GroceryParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111111111111111111111003 /* GroceryParser.swift */; };
@@ -52,6 +54,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		111111111111111111111081 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = PantryCents/Assets.xcassets; sourceTree = SOURCE_ROOT; };
+		111111111111111111111082 = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PantryCents/PrivacyInfo.xcprivacy; sourceTree = SOURCE_ROOT; };
 		111111111111111111111001 /* PantryCentsApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PantryCentsApp.swift; sourceTree = "<group>"; };
 		111111111111111111111002 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		111111111111111111111003 /* GroceryParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroceryParser.swift; sourceTree = "<group>"; };
@@ -152,6 +156,8 @@
 			isa = PBXGroup;
 			children = (
 				111111111111111111111008 /* catalog.csv */,
+				111111111111111111111081,
+				111111111111111111111082,
 				111111111111111111111009 /* grocery-list.txt */,
 			);
 			name = Data;
@@ -254,6 +260,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				111111111111111111111108 /* catalog.csv in Resources */,
+				111111111111111111111181,
+				111111111111111111111182,
 				111111111111111111111109 /* grocery-list.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -468,7 +476,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = "$(PANTRYCENTS_TEAM_ID)";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = PantryCents/Info.plist;
@@ -489,11 +497,12 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 111111111111111111111025 /* Auth.example.xcconfig */;
 			buildSettings = {
+				PANTRYCENTS_GOOGLE_SIGN_IN_ENABLED = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = "$(PANTRYCENTS_TEAM_ID)";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = PantryCents/Info.plist;

@@ -1268,7 +1268,7 @@ private struct SettingsView: View {
                 .panelStyle()
 
                 VStack(alignment: .leading, spacing: 14) {
-                    SectionHeader(title: "Connection", systemImage: "point.3.connected.trianglepath.dotted")
+                    SectionHeader(title: "Pricing", systemImage: "point.3.connected.trianglepath.dotted")
 
                     Picker("Mode", selection: $model.backendConfiguration.mode) {
                         ForEach(ConnectionMode.allCases) { mode in
@@ -1277,87 +1277,8 @@ private struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Backend URL")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        TextField("http://127.0.0.1:8787", text: $model.backendConfiguration.baseURL)
-                            .textInputAutocapitalization(.never)
-                            .keyboardType(.URL)
-                            .autocorrectionDisabled()
-                            .onChange(of: model.backendConfiguration.baseURL) { _, value in
-                                model.backendConfiguration.baseURL = PantryInput.limited(
-                                    value,
-                                    to: PantryInput.maxBackendURLLength
-                                )
-                            }
-                            .padding(10)
-                            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .stroke(.separator.opacity(0.55), lineWidth: 1)
-                            )
-                    }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Server Token")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        SecureField("Optional", text: $model.backendConfiguration.token)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .onChange(of: model.backendConfiguration.token) { _, value in
-                                model.backendConfiguration.token = PantryInput.limited(
-                                    value,
-                                    to: PantryInput.maxBackendTokenLength
-                                )
-                            }
-                            .padding(10)
-                            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .stroke(.separator.opacity(0.55), lineWidth: 1)
-                            )
-                    }
-
-                    if let latestListURL = model.backendConfiguration.latestListURL {
-                        EndpointRow(title: "Latest List", url: latestListURL)
-                    }
-                    if let appleNoteURL = model.backendConfiguration.appleNoteURL {
-                        EndpointRow(title: "Push List", url: appleNoteURL)
-                    }
-                }
-                .panelStyle()
-
-                VStack(alignment: .leading, spacing: 14) {
-                    SectionHeader(title: "Sync", systemImage: "arrow.triangle.2.circlepath")
-
-                    HStack(spacing: 10) {
-                        Button {
-                            Task { await model.pullLatestListFromBackend() }
-                        } label: {
-                            Label("Pull", systemImage: "arrow.down.circle")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(!model.backendConfiguration.isBackendReady || model.isSyncing)
-
-                        Button {
-                            Task { await model.pushCurrentListToBackend() }
-                        } label: {
-                            Label("Push", systemImage: "arrow.up.circle")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!model.backendConfiguration.isBackendReady || model.isSyncing)
-                    }
-                    .controlSize(.large)
-
-                    if model.isSyncing {
-                        ProgressView()
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-
+                    Text("Lists sync through Supabase. Live pricing supports Kroger when available. Demo uses sample prices only.")
+                        .font(.footnote)
                     if let syncStatus = model.syncStatus {
                         Label(syncStatus, systemImage: "info.circle")
                             .font(.caption.weight(.semibold))
@@ -1576,14 +1497,14 @@ private enum AppInformationPage: String, CaseIterable, Identifiable {
             [
                 .init(title: "What It Does", body: "Your grocery list can stay synchronized across supported devices. When provider data is available, PantryCents can use your item names, selected stores, and shopping ZIP code to find relevant products and estimate basket totals."),
                 .init(title: "What It Is Not", body: "PantryCents is not a grocery store, delivery service, nutrition provider, or checkout provider. Confirm prices, package sizes, inventory, and availability with the retailer before purchasing."),
-                .init(title: "Company", body: "PantryCents is developed by BudgetPilotLLC and is currently in active development.")
+                .init(title: "Company", body: "PantryCents is developed by Edge Business Ventures LLC and is currently in active development.")
             ]
         case .privacy:
             [
                 .init(title: "Information We Use", body: "PantryCents uses account information such as email and authentication identifiers; grocery item names, checked status, and list order; selected stores and shopping ZIP; and product search details needed to return results."),
                 .init(title: "How We Use It", body: "Information is used to authenticate users, synchronize private lists, search approved grocery providers, calculate comparisons, protect the service, and troubleshoot errors. PantryCents does not sell personal information."),
                 .init(title: "Service Providers", body: "Supabase supports authentication and cloud list storage. Google may process information when Google Sign-In is used. Retailers and approved product data providers receive the search details needed to return results under their own policies."),
-                .init(title: "Affiliate Links", body: "As an Amazon Associate, BudgetPilotLLC may earn from qualifying purchases when affiliate links are present. External retailer policies apply after a link is opened. PantryCents does not request or store retailer account passwords."),
+                .init(title: "Affiliate Links", body: "As an Amazon Associate, Edge Business Ventures LLC may earn from qualifying purchases when affiliate links are present. External retailer policies apply after a link is opened. PantryCents does not request or store retailer account passwords."),
                 .init(title: "Security and Retention", body: "Cloud lists use account-based database access controls. Private provider credentials remain on the server, and production traffic should use HTTPS. Information is retained while needed to provide and protect the service or comply with law."),
                 .init(title: "Your Choices", body: "You can edit or clear your list, change shopping preferences, sign out, or request access, correction or export. In Settings, open Account to change your password or permanently delete your account and the lists you own."),
                 .init(title: "Children", body: "PantryCents is not directed to children under 13, and we do not knowingly collect personal information from children under 13."),
@@ -1598,13 +1519,13 @@ private enum AppInformationPage: String, CaseIterable, Identifiable {
             ]
         case .terms:
             [
-                .init(title: "1. The Service", body: "PantryCents is a grocery planning service developed by BudgetPilotLLC. It helps users maintain grocery lists and compare information supplied by PantryCents, retailers, and third-party data providers."),
+                .init(title: "1. The Service", body: "PantryCents is a grocery planning service developed by Edge Business Ventures LLC. It helps users maintain grocery lists and compare information supplied by PantryCents, retailers, and third-party data providers."),
                 .init(title: "2. Accounts", body: "Users are responsible for accurate account information and for protecting access to their email and devices. Users may not access another person's account or bypass account security."),
                 .init(title: "3. Product Information", body: "Prices, matches, package sizes, serving estimates, inventory, promotions, taxes, fees, and availability may be delayed, incomplete, or inaccurate. Confirm important details with the retailer. PantryCents does not guarantee savings or availability."),
-                .init(title: "4. Third Parties", body: "PantryCents is not a store, seller, delivery service, nutrition provider, or checkout provider. External services are governed by their own terms. BudgetPilotLLC is not responsible for third-party products, transactions, or fulfillment."),
-                .init(title: "5. Affiliate Disclosure", body: "Some links may be affiliate links. As an Amazon Associate, BudgetPilotLLC may earn from qualifying purchases."),
+                .init(title: "4. Third Parties", body: "PantryCents is not a store, seller, delivery service, nutrition provider, or checkout provider. External services are governed by their own terms. Edge Business Ventures LLC is not responsible for third-party products, transactions, or fulfillment."),
+                .init(title: "5. Affiliate Disclosure", body: "Some links may be affiliate links. As an Amazon Associate, Edge Business Ventures LLC may earn from qualifying purchases."),
                 .init(title: "6. Acceptable Use", body: "Users may not interfere with the service, bypass security, scrape restricted provider data, upload unlawful content, impersonate others, or violate law or third-party rights."),
-                .init(title: "7. Ownership", body: "PantryCents software, branding, and original content belong to BudgetPilotLLC or its licensors. Users retain rights in the grocery list content they provide."),
+                .init(title: "7. Ownership", body: "PantryCents software, branding, and original content belong to Edge Business Ventures LLC or its licensors. Users retain rights in the grocery list content they provide."),
                 .init(title: "8. Availability", body: "The development-preview service may change, pause, or end. Access may be restricted to protect users, comply with law, address misuse, or maintain the service."),
                 .init(title: "9. Legal Review Needed", body: "Final warranty disclaimers, liability limits, indemnity language, governing law, dispute terms, account deletion procedures, and legally required exceptions must be supplied or approved by counsel before these terms become effective.")
             ]

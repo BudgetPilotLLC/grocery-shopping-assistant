@@ -1,6 +1,24 @@
 import XCTest
 
 final class PantryCentsCoreTests: XCTestCase {
+    func testHostedSearchAndPackageSizes() throws {
+        let config = PantryBackendConfiguration(mode: .supabase, baseURL: "https://example.org", token: "private", signInProvider: .none)
+        var auth = PantryAuthConfiguration.fromBundle()
+        auth.supabaseAnonKey = "public"
+        let request = try BackendClient.productSearchRequest(configuration: config, userAccessToken: "session",
+            query: "milk", stores: ["Aldi", "Kroger"], zip: "45202", limit: 4, auth: auth)
+        XCTAssertEqual(request.url?.host, PantryAuthConfiguration.defaultSupabaseURL.host)
+        XCTAssertEqual(request.url?.path, "/functions/v1/grocery-search")
+        XCTAssertFalse(request.url!.absoluteString.contains("Aldi"))
+        XCTAssertEqual(request.value(forHTTPHeaderField: "apikey"), "public")
+        XCTAssertNil(request.value(forHTTPHeaderField: "X-Grocery-Token"))
+        XCTAssertEqual(PricingEngine.packageSize("1/2 gal").0, 0.5)
+        XCTAssertEqual(GroceryParser.parseLine("1/2 gal milk")?.quantity, 0.5)
+        XCTAssertEqual(GroceryParser.parseLine("1/2 gal milk")?.unit, "gal")
+        XCTAssertEqual(PricingEngine.packageSize("12 ct").0, 12)
+        XCTAssertEqual(PricingEngine.packageSize("6 x 12 fl oz").0, 72)
+        XCTAssertEqual(PricingEngine.packageSize("variable").1, "unknown")
+    }
     func testHostedBasketUsesOfferIndicesAndRejectsStaleTotals() throws {
         let prices = [offer(store: "Aldi", product: "Milk", aliases: ["milk"], price: 3, zip: "32801")]
         let basket = PricingEngine.analyze(text: "milk", catalog: prices, stores: ["Aldi"], zip: "32801")
@@ -210,7 +228,7 @@ final class PantryCentsCoreTests: XCTestCase {
             url: "https://www.kroger.com/p/0001111041700",
             zip: "45202",
             score: 1.2,
-            dataSource: "store_api"
+            dataSource: "live"
         )
         let identityOnlyResult = ProductSearchResult(
             id: "usda:milk",
@@ -240,6 +258,9 @@ final class PantryCentsCoreTests: XCTestCase {
         XCTAssertEqual(offer.provider, "kroger")
         XCTAssertEqual(offer.zip, "45202")
         XCTAssertEqual(offer.notes, "Live provider price")
+        XCTAssertEqual(offer.sizeQuantity, 0.5)
+        XCTAssertEqual(PricingEngine.analyze(text: "1 gal whole milk", catalog: offers, zip: "45202").splitTotal, 7.98)
+        XCTAssertEqual(PricingEngine.analyze(text: "1 lb whole milk", catalog: offers, zip: "45202").matchedCount, 0)
 
         let analysis = PricingEngine.analyze(
             text: "whole milk",

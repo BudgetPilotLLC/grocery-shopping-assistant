@@ -162,9 +162,7 @@ struct GroceryItem: Identifiable, Equatable {
     let servingsRequested: Double?
 
     var quantityLabel: String {
-        let prettyQuantity = quantity.rounded() == quantity
-            ? String(Int(quantity))
-            : String(format: "%g", quantity)
+        let prettyQuantity = Int(exactly: quantity).map(String.init) ?? String(format: "%g", quantity)
         guard unit != "item" else { return prettyQuantity }
         return "\(prettyQuantity) \(unit.replacingOccurrences(of: "_", with: " "))"
     }

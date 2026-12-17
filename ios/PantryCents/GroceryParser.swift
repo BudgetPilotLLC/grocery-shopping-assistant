@@ -199,7 +199,7 @@ enum GroceryParser {
             .sorted { $0.count > $1.count }
             .map(NSRegularExpression.escapedPattern(for:))
             .joined(separator: "|")
-        let numberPattern = #"(\d+(?:\.\d+)?|\d+\s*/\s*\d+|"# + numberWords.keys.joined(separator: "|") + #")"#
+        let numberPattern = #"(\d+\s*/\s*\d+|\d+(?:\.\d+)?|"# + numberWords.keys.joined(separator: "|") + #")"#
         let leadingPattern = #"^"# + numberPattern + #"\s*("# + unitPattern + #")?\b\s*(.+)$"#
         if let match = firstMatch(in: text, pattern: leadingPattern, options: [.caseInsensitive]),
            match.count == 4,
