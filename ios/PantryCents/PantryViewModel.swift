@@ -107,16 +107,17 @@ final class PantryViewModel {
 
     var availableStores: [String] {
         let catalogStores = Set(catalog.map(\.store))
-        let liveStores = Set(PricingEngine.liveOnlyStores)
+        if !isDemoPricing { return PricingEngine.liveOnlyStores }
         let preferredStores = PricingEngine.defaultStores.filter {
-            catalogStores.contains($0) || liveStores.contains($0)
+            catalogStores.contains($0)
         }
         let extraStores = catalogStores.subtracting(preferredStores).sorted()
         return preferredStores + extraStores
     }
 
     var selectedStoreList: [String] {
-        availableStores.filter { selectedStores.contains($0) }
+        let selected = availableStores.filter { selectedStores.contains($0) }
+        return selected.isEmpty ? availableStores : selected
     }
 
     var noteText: String {
@@ -146,6 +147,9 @@ final class PantryViewModel {
     }
 
     func toggleStore(_ store: String) {
+        guard availableStores.contains(store) else { return }
+        if selectedStoreList.count == 1 && selectedStoreList.contains(store) { return }
+        selectedStores.formUnion(selectedStoreList)
         if selectedStores.contains(store) {
             selectedStores.remove(store)
         } else {

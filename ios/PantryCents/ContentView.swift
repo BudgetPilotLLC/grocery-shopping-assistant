@@ -150,17 +150,19 @@ private struct SignInView: View {
                                 .accessibilityLabel("Sign in with Google")
                         }
 
-                        SignInWithAppleButton(.signIn) { request in
-                            account.prepareAppleRequest(request)
-                        } onCompletion: { result in
-                            Task { await account.handleAppleAuthorization(result) }
+                        if account.configuration.isAppleSignInConfigured {
+                            SignInWithAppleButton(.signIn) { request in
+                                account.prepareAppleRequest(request)
+                            } onCompletion: { result in
+                                Task { await account.handleAppleAuthorization(result) }
+                            }
+                            .signInWithAppleButtonStyle(.black)
+                            .frame(height: 48)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .disabled(!account.canStartAppleSignIn)
+                            .opacity(account.canStartAppleSignIn ? 1 : 0.55)
+                            .accessibilityLabel("Sign in with Apple")
                         }
-                        .signInWithAppleButtonStyle(.black)
-                        .frame(height: 48)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .disabled(!account.canStartAppleSignIn)
-                        .opacity(account.canStartAppleSignIn ? 1 : 0.55)
-                        .accessibilityLabel("Sign in with Apple")
 
                         if account.isWorking {
                             ProgressView()
@@ -176,7 +178,7 @@ private struct SignInView: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
-                    } else if !account.canStartGoogleSignIn && !account.configuration.isAppleSignInConfigured && !account.canStartEmailSignIn {
+                    } else if !account.configuration.isSupabaseClientConfigured {
                         Label("Sign-in setup is incomplete.", systemImage: "exclamationmark.triangle")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
@@ -262,16 +264,18 @@ private struct EmailPasswordSignInView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            HStack(spacing: 10) {
-                Rectangle()
-                    .fill(.separator)
-                    .frame(height: 1)
-                Text("or use email")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Rectangle()
-                    .fill(.separator)
-                    .frame(height: 1)
+            if account.configuration.isAppleSignInConfigured || account.configuration.isGoogleSignInConfigured {
+                HStack(spacing: 10) {
+                    Rectangle()
+                        .fill(.separator)
+                        .frame(height: 1)
+                    Text("or use email")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Rectangle()
+                        .fill(.separator)
+                        .frame(height: 1)
+                }
             }
 
             if let email = account.pendingEmailVerificationEmail {
@@ -298,7 +302,7 @@ private struct EmailPasswordSignInView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(.pantryGreen)
+                    .tint(.pantryButton)
                     .disabled(account.isWorking || verificationCode.count != 8)
                     Button {
                         Task { await account.resendEmailVerification() }
@@ -356,7 +360,7 @@ private struct EmailPasswordSignInView: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(.pantryGreen)
+                        .tint(.pantryButton)
                         .disabled(
                             account.isWorking
                                 || newPassword.count < 8
@@ -384,7 +388,7 @@ private struct EmailPasswordSignInView: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(.pantryGreen)
+                        .tint(.pantryButton)
                         .disabled(account.isWorking || recoveryCode.count != 8)
                         Button {
                             Task { await account.resendPasswordReset() }
@@ -463,7 +467,7 @@ private struct EmailPasswordSignInView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.pantryGreen)
+                .tint(.pantryButton)
                 .disabled(!account.canStartEmailSignIn || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
             }
         }
@@ -551,6 +555,8 @@ private struct RestoringAccountView: View {
 
 private struct ListEditorView: View {
     @Bindable var model: PantryViewModel
+    @FocusState private var adding: Bool
+    @State private var confirmSample = false
     @State private var newItemText = ""
     @State private var editingEntry: GroceryListEntry?
     @State private var editingText = ""
@@ -566,12 +572,17 @@ private struct ListEditorView: View {
                             .font(.headline)
                         Spacer()
                         Button {
-                            model.resetSampleList()
+                            if model.listEntries.isEmpty { model.resetSampleList() }
+                            else { confirmSample = true }
                         } label: {
                             Image(systemName: "arrow.counterclockwise")
                         }
                         .buttonStyle(.bordered)
                         .accessibilityLabel("Reset sample list")
+                        .alert("Replace your grocery list with sample items?", isPresented: $confirmSample) {
+                            Button("Replace list", role: .destructive) { model.resetSampleList() }
+                            Button("Cancel", role: .cancel) {}
+                        }
                     }
 
                     HStack(spacing: 8) {
@@ -587,7 +598,7 @@ private struct ListEditorView: View {
                             .foregroundStyle(Color.pantryGreen)
                     }
 
-                    AddItemRow(text: $newItemText, onAdd: addNewItem)
+                    AddItemRow(text: $newItemText, focused: $adding, onAdd: addNewItem)
 
                     if !newItemText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         ProductSearchChoices(
@@ -650,6 +661,7 @@ private struct ListEditorView: View {
             }
             .padding()
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("PantryCents")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editingEntry) { entry in
@@ -674,11 +686,13 @@ private struct ListEditorView: View {
     private func addNewItem() {
         model.addListItem(newItemText)
         newItemText = ""
+        adding = false
     }
 
     private func addSpecificProduct(_ result: ProductSearchResult) {
         model.addListItem(result.listItemText)
         newItemText = ""
+        adding = false
     }
 
     private var productSearchTaskID: String {
@@ -695,11 +709,13 @@ private struct ListEditorView: View {
 
 private struct AddItemRow: View {
     @Binding var text: String
+    var focused: FocusState<Bool>.Binding
     let onAdd: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
             TextField("Add item", text: $text)
+                .focused(focused)
                 .submitLabel(.done)
                 .onSubmit(onAdd)
                 .textInputAutocapitalization(.words)
@@ -978,7 +994,8 @@ private struct GroceryChecklistRow: View {
                 Image(systemName: entry.isChecked ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
                     .foregroundStyle(entry.isChecked ? Color.pantryGreen : .secondary)
-                    .frame(width: 34, height: 44)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(entry.isChecked ? "Mark item needed" : "Mark item checked")
@@ -996,7 +1013,8 @@ private struct GroceryChecklistRow: View {
                 Image(systemName: "pencil")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .frame(width: 34, height: 34)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Edit item")
@@ -1005,7 +1023,8 @@ private struct GroceryChecklistRow: View {
                 Image(systemName: "trash")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .frame(width: 34, height: 34)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Delete item")
@@ -1049,6 +1068,7 @@ private struct EditGroceryItemSheet: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(.pantryButton)
                 .disabled(!canSave)
 
                 Spacer(minLength: 0)
@@ -1094,18 +1114,19 @@ private struct CompareView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                LivePricePanel(model: model)
-                Button(model.comparingBasket ? "Comparing…" : "Compare with Supabase") {
+                if !model.isDemoPricing { LivePricePanel(model: model) }
+                Button(model.comparingBasket ? "Checking…" : "Check basket total") {
                     Task {
                         await model.compareBasket(session: account.activeSession, configuration: account.configuration)
                     }
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(.pantryButton)
                 .disabled(model.comparingBasket || model.isRefreshingLivePrices || model.analysis.matchedCount == 0)
                 if let message = model.comparisonMessage {
                     Text(message).font(.footnote)
                 } else if model.analysis.cloudCompared {
-                    Text("Compared in Supabase using loaded prices. Travel and taxes excluded.").font(.footnote)
+                    Text("Basket checked using loaded prices. Travel and taxes excluded.").font(.footnote)
                 }
                 SummaryStrip(analysis: model.analysis, demo: model.isDemoPricing)
 
@@ -1158,6 +1179,7 @@ private struct LivePricePanel: View {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(.pantryButton)
                 .disabled(
                     model.isRefreshingLivePrices
                         || model.activeEntries.isEmpty
@@ -1255,6 +1277,7 @@ private struct SettingsView: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
+                        .tint(.pantryButton)
                         .disabled(!account.canUseCloudLists || model.isSyncing)
                     }
                     .controlSize(.large)
@@ -1288,8 +1311,9 @@ private struct SettingsView: View {
                 .panelStyle()
 
                 VStack(alignment: .leading, spacing: 12) {
-                    SectionHeader(title: "Catalog", systemImage: "shippingbox")
-                    SettingStatusRow(title: "Products", value: "\(model.catalog.count)")
+                    SectionHeader(title: model.isDemoPricing ? "Demo catalog" : "Live pricing", systemImage: "shippingbox")
+                    if model.isDemoPricing { SettingStatusRow(title: "Products", value: "\(model.catalog.count)") }
+                    else { SettingStatusRow(title: "Retailer", value: "Kroger") }
                     SettingStatusRow(title: "Stores", value: "\(model.availableStores.count)")
                     SettingStatusRow(title: "Mode", value: model.backendConfiguration.mode.label)
                 }
@@ -1363,7 +1387,7 @@ private struct AppInformationView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("BUDGETPILOTLLC")
+                    Text("EDGE BUSINESS VENTURES LLC")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(Color.pantryGreen)
                     Text(page.lede)
@@ -1566,16 +1590,7 @@ private struct AccountPanel: View {
                 }
             }
 
-            SettingStatusRow(
-                title: "Project",
-                value: PantryAuthConfiguration.projectRef
-            )
-            SettingStatusRow(
-                title: "Supabase",
-                value: account.configuration.isSupabaseClientConfigured ? "Ready" : "Needs public key"
-            )
-            SettingStatusRow(title: "Apple", value: account.appleStatus)
-            SettingStatusRow(title: "Google", value: account.googleStatus)
+
 
             if account.isSignedIn {
                 DisclosureGroup("Change password", isExpanded: $changingPassword) {
@@ -1660,29 +1675,37 @@ private struct SummaryStrip: View {
     let demo: Bool
 
     var body: some View {
-        if demo {
+        if analysis.itemCount == 0 {
+            Label("Add groceries to start comparing prices.", systemImage: "basket")
+                .font(.subheadline)
+        } else if demo {
             Label("Demo prices only · Sample catalog", systemImage: "info.circle")
         } else if analysis.matchedCount == 0 {
-            Text("No provider prices yet. Refresh prices in Compare.")
+            Text("Enter a ZIP on List, then refresh Kroger prices in Compare.").font(.footnote)
         }
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-            MetricTile(title: analysis.matchedCount < analysis.itemCount ? "Partial subtotal" : "Split Basket",
-                       value: analysis.matchedCount == 0 ? "—" : analysis.splitTotal.formattedCurrency)
-            MetricTile(
-                title: "Single Store",
-                value: analysis.cheapestSingleStore.map { "\($0.total.formattedCurrency) \($0.store)" } ?? "Missing"
-            )
-            MetricTile(title: "Matched", value: "\(analysis.matchedCount) / \(analysis.itemCount)")
-            MetricTile(
-                title: "Avg Serving",
-                value: analysis.averagePricePerServing?.formattedCurrency ?? "n/a"
-            )
-        }
-        if let savings = analysis.splitSavings {
-            Text(savings > 0 ? "Save \(savings.formattedCurrency) by splitting the basket" : "One store matches the split price")
-                .font(.subheadline.weight(.semibold))
-        } else if analysis.itemCount > 0 {
-            Text("Savings need a complete single-store price.").font(.footnote)
+        if analysis.matchedCount > 0 {
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                let partial = analysis.matchedCount < analysis.itemCount
+                MetricTile(title: partial ? "Partial subtotal" : (demo ? "Split basket" : "Kroger estimate"),
+                           value: analysis.splitTotal.formattedCurrency)
+                MetricTile(title: "Matched", value: "\(analysis.matchedCount) / \(analysis.itemCount)")
+                if demo {
+                    MetricTile(title: "Single store",
+                               value: analysis.cheapestSingleStore.map { "\($0.total.formattedCurrency) \($0.store)" } ?? "—")
+                    if let average = analysis.averagePricePerServing {
+                        MetricTile(title: "Avg per serving", value: average.formattedCurrency)
+                    }
+                }
+            }
+            if !demo {
+                Text("Kroger only · Prices may include promotions. Confirm at checkout.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if let savings = analysis.splitSavings {
+                Text(savings > 0 ? "Save \(savings.formattedCurrency) by splitting the basket" : "One store matches the split price")
+                    .font(.subheadline.weight(.semibold))
+            } else if analysis.matchedCount > 0 {
+                Text("Savings need a complete single-store price.").font(.footnote)
+            }
         }
     }
 }
@@ -1712,29 +1735,35 @@ private struct StoreTogglePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Stores", systemImage: "slider.horizontal.3")
+            SectionHeader(title: model.isDemoPricing ? "Demo stores" : "Live store", systemImage: "slider.horizontal.3")
 
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                ForEach(model.availableStores, id: \.self) { store in
-                    Button {
-                        model.toggleStore(store)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: model.selectedStores.contains(store) ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(model.selectedStores.contains(store) ? Color.pantryGreen : .secondary)
-                            Circle()
-                                .fill(store.color)
-                                .frame(width: 9, height: 9)
-                            Text(store)
-                                .font(.subheadline)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                            Spacer(minLength: 0)
+            if model.availableStores.count == 1, let store = model.availableStores.first {
+                Label(store, systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(Color.pantryGreen)
+            } else {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                    ForEach(model.availableStores, id: \.self) { store in
+                        Button {
+                            model.toggleStore(store)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: model.selectedStoreList.contains(store) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(model.selectedStoreList.contains(store) ? Color.pantryGreen : .secondary)
+                                Circle()
+                                    .fill(store.color)
+                                    .frame(width: 9, height: 9)
+                                Text(store)
+                                    .font(.subheadline)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                                Spacer(minLength: 0)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 38)
                         }
-                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .buttonStyle(.bordered)
+                        .disabled(model.availableStores.count > 1 && model.selectedStoreList.count == 1 && model.selectedStoreList.contains(store))
+                        .tint(model.selectedStoreList.contains(store) ? .pantryGreen : .secondary)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(model.selectedStores.contains(store) ? .pantryGreen : .secondary)
                 }
             }
         }
@@ -1764,7 +1793,7 @@ private struct ItemMatchCard: View {
                             .font(.headline.weight(.semibold))
                         Text(bestOffer.offer.store)
                             .font(.caption)
-                            .foregroundStyle(bestOffer.offer.store.color)
+                            .foregroundStyle(.primary)
                     }
                 } else {
                     Text("Missing")
@@ -1799,14 +1828,16 @@ private struct ItemMatchCard: View {
                     Spacer(minLength: 8)
 
                     VStack(alignment: .trailing, spacing: 8) {
-                        Text(bestOffer.pricePerServing?.formattedCurrency ?? "n/a")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                        if let serving = bestOffer.pricePerServing {
+                            Text("\(serving.formattedCurrency) / serving")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
                         PurchaseLinkButton(link: bestOffer.purchaseLink)
                     }
                 }
             } else {
-                Text("No catalog match yet. Add a matching alias or product row to the bundled catalog.")
+                Text("No price available. Try a different name or package size.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -1861,18 +1892,18 @@ private struct StorePlanCard: View {
 
                 Spacer(minLength: 8)
 
-                Text(plan.total.formattedCurrency)
+                Text(plan.matchedCount == 0 ? "—" : (plan.missingCount > 0 ? "Subtotal " : "") + plan.total.formattedCurrency)
                     .font(.title3.weight(.semibold))
             }
 
             Divider()
 
             if plan.items.isEmpty {
-                Text("No matches")
+                Text("No prices available")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(plan.items.prefix(6)) { item in
+                ForEach(plan.items) { item in
                     HStack(spacing: 8) {
                         Text(item.itemName.capitalized)
                             .font(.subheadline)
@@ -2035,7 +2066,7 @@ private extension String {
         case "Sam's Club":
             return .pantryIndigo
         case "Kroger":
-            return .red
+            return .blue
         default:
             return .secondary
         }
@@ -2043,7 +2074,12 @@ private extension String {
 }
 
 private extension Color {
-    static let pantryGreen = Color(red: 0.18, green: 0.42, blue: 0.25)
+    static let pantryButton = Color(red: 0.18, green: 0.42, blue: 0.25)
+    static let pantryGreen = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.42, green: 0.86, blue: 0.60, alpha: 1)
+            : UIColor(red: 0.18, green: 0.42, blue: 0.25, alpha: 1)
+    })
     static let pantryAmber = Color(red: 0.71, green: 0.42, blue: 0.13)
     static let pantryBlue = Color(red: 0.19, green: 0.37, blue: 0.53)
     static let pantryIndigo = Color(red: 0.42, green: 0.31, blue: 0.64)
