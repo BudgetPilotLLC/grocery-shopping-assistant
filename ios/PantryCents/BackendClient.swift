@@ -3,12 +3,15 @@ import Foundation
 enum BackendClientError: LocalizedError {
     case missingBaseURL
     case invalidResponse
+    case temporarilyUnavailable
     case serverMessage(String)
 
     var errorDescription: String? {
         switch self {
         case .missingBaseURL:
             return "Add a backend URL first."
+        case .temporarilyUnavailable:
+            return "Search temporarily unavailable"
         case .invalidResponse:
             return "The backend response was not recognized."
         case .serverMessage(let message):
@@ -69,11 +72,24 @@ struct BackendClient {
             limit: limit,
             auth: auth
         )
-        let (data, response) = try await session.data(for: request)
-        try validate(response: response, data: data)
-
-        let payload = try JSONDecoder().decode(ProductSearchResponse.self, from: data)
-        return payload.products.compactMap { $0.productSearchResult }
+        for attempt in 0...1 {
+            do {
+                let (data, response) = try await session.data(for: request)
+                if let http = response as? HTTPURLResponse,
+                   [502, 504].contains(http.statusCode) {
+                    if attempt == 1 { throw BackendClientError.temporarilyUnavailable }
+                    try await Task.sleep(nanoseconds: 500_000_000)
+                    continue
+                }
+                try validate(response: response, data: data)
+                let payload = try JSONDecoder().decode(ProductSearchResponse.self, from: data)
+                return payload.products.compactMap { $0.productSearchResult }
+            } catch let error as URLError where attempt == 0 &&
+                [.timedOut, .networkConnectionLost].contains(error.code) {
+                try await Task.sleep(nanoseconds: 500_000_000)
+            }
+        }
+        throw BackendClientError.invalidResponse
     }
 
     static func productSearchRequest(

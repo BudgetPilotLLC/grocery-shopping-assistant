@@ -298,7 +298,7 @@ final class PantryViewModel {
                 ? "Live price refresh failed."
                 : "No live prices found for this list."
         } else if failedSearches > 0 {
-            livePriceStatus = "Updated \(liveCatalogOffers.count) live offers; \(failedSearches) searches failed."
+            livePriceStatus = "Some prices are missing. Refresh again to retry."
         } else {
             let itemLabel = queries.count == 1 ? "item" : "items"
             livePriceStatus = "Updated \(liveCatalogOffers.count) live offers for \(queries.count) \(itemLabel)."

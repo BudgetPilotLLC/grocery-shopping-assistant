@@ -1,6 +1,42 @@
 import XCTest
 
+private final class TemporaryGatewayFailure: URLProtocol {
+    static var statuses = [Int]()
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let status = Self.statuses.isEmpty ? 500 : Self.statuses.removeFirst()
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(#"{"products":[]}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
 final class PantryCentsCoreTests: XCTestCase {
+    func testSearchRetriesTransientGatewayFailureOnlyOnce() async throws {
+        let settings = URLSessionConfiguration.ephemeral
+        settings.protocolClasses = [TemporaryGatewayFailure.self]
+        let session = URLSession(configuration: settings)
+        defer { session.invalidateAndCancel() }
+        var auth = PantryAuthConfiguration.fromBundle()
+        auth.supabaseAnonKey = "public"
+        let config = PantryBackendConfiguration(mode: .supabase, baseURL: "", token: "", signInProvider: .none)
+        let client = BackendClient(configuration: config, userAccessToken: "test", auth: auth, session: session)
+        TemporaryGatewayFailure.statuses = [502, 200]
+        _ = try await client.searchProducts(query: "milk", stores: ["Kroger"], zip: "45202")
+        XCTAssertTrue(TemporaryGatewayFailure.statuses.isEmpty)
+        for sequence in [[504, 504, 200], [429, 200], [401, 200]] {
+            TemporaryGatewayFailure.statuses = sequence
+            do {
+                _ = try await client.searchProducts(query: "milk", stores: ["Kroger"], zip: "45202")
+                XCTFail("Unexpected search success")
+            } catch is BackendClientError {
+                XCTAssertEqual(TemporaryGatewayFailure.statuses, [200])
+            }
+        }
+    }
     func testCartonCountAndNetWeightAreNotMultipliers() {
         for description in ["12 ct / 24 oz", "12 CT/24 OZ", "12 count / 24 ounces"] {
             let size = PricingEngine.packageSize(description)

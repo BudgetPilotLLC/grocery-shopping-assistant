@@ -1681,7 +1681,7 @@ private struct SummaryStrip: View {
         } else if demo {
             Label("Demo prices only · Sample catalog", systemImage: "info.circle")
         } else if analysis.matchedCount == 0 {
-            Text("Enter a ZIP on List, then refresh Kroger prices in Compare.").font(.footnote)
+            Text(analysis.zip.isEmpty ? "Enter your ZIP code on the List tab." : "Use Refresh in Compare to check Kroger prices.").font(.footnote)
         }
         if analysis.matchedCount > 0 {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
@@ -1796,7 +1796,7 @@ private struct ItemMatchCard: View {
                             .foregroundStyle(.primary)
                     }
                 } else {
-                    Text("Missing")
+                    Text("Unpriced")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.red)
                 }
