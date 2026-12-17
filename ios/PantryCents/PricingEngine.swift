@@ -1,0 +1,403 @@
+import Foundation
+
+enum PricingEngine {
+    static let defaultStores = ["Amazon", "Amazon Fresh", "Publix", "Aldi", "Sam's Club", "Kroger"]
+    static let liveOnlyStores = ["Kroger"]
+
+    private static let weightToOunces = [
+        "oz": 1.0,
+        "lb": 16.0,
+        "g": 0.03527396195,
+        "kg": 35.27396195,
+    ]
+
+    private static let volumeToFluidOunces = [
+        "fl_oz": 1.0,
+        "cup": 8.0,
+        "pt": 16.0,
+        "qt": 32.0,
+        "gal": 128.0,
+    ]
+
+    private static let countUnits: Set<String> = [
+        "ct",
+        "item",
+        "pack",
+        "bag",
+        "box",
+        "bunch",
+        "can",
+        "jar",
+        "loaf",
+    ]
+
+    static func analyze(
+        text: String,
+        catalog: [CatalogOffer],
+        stores: [String] = defaultStores,
+        zip: String = ""
+    ) -> BasketAnalysis {
+        analyze(
+            items: GroceryParser.parseNoteText(text),
+            catalog: catalog,
+            stores: stores,
+            zip: zip
+        )
+    }
+
+    static func analyze(
+        items: [GroceryItem],
+        catalog: [CatalogOffer],
+        stores: [String] = defaultStores,
+        zip: String = ""
+    ) -> BasketAnalysis {
+        let selectedStoreSet = Set(stores)
+        // Pick the source before filtering stores so missing prices never fall back to demo data.
+        let demo = catalog.allSatisfy(\.isSample)
+        let allOffers = catalog.filter {
+            $0.isSample == demo && selectedStoreSet.contains($0.store)
+                && $0.price.isFinite && $0.price > 0
+                && zipMatches(offerZip: $0.zip, requestedZip: zip)
+        }
+        var itemResults: [ItemAnalysis] = []
+        var splitTotal = 0.0
+        var matchedCount = 0
+
+        for item in items {
+            let matches = allOffers
+                .map { matchOffer(item: item, offer: $0) }
+                .filter { $0.score >= 0.18 }
+                .sorted {
+                    if $0.totalPrice != $1.totalPrice {
+                        return $0.totalPrice < $1.totalPrice
+                    }
+                    let firstServing = $0.pricePerServing ?? 9_999
+                    let secondServing = $1.pricePerServing ?? 9_999
+                    if firstServing != secondServing {
+                        return firstServing < secondServing
+                    }
+                    return $0.score > $1.score
+                }
+
+            let best = matches.first
+            if let best {
+                splitTotal += best.totalPrice
+                matchedCount += 1
+            }
+            itemResults.append(ItemAnalysis(item: item, bestOffer: best, offers: matches))
+        }
+
+        let storeTotals = buildStoreTotals(itemResults: itemResults, stores: stores)
+        let completeStoreTotals = storeTotals.filter { $0.missingCount == 0 }
+        let cheapestSingleStore = items.isEmpty ? nil : completeStoreTotals.min {
+            $0.total < $1.total
+        }
+        let servingPrices = itemResults.compactMap { $0.bestOffer?.pricePerServing }
+        let averageServing = servingPrices.isEmpty
+            ? nil
+            : servingPrices.reduce(0, +) / Double(servingPrices.count)
+
+        return BasketAnalysis(
+            items: itemResults,
+            missing: itemResults.filter { $0.bestOffer == nil },
+            splitTotal: splitTotal.roundedToCents(),
+            matchedCount: matchedCount,
+            itemCount: itemResults.count,
+            averagePricePerServing: averageServing?.roundedTo(places: 3),
+            storeTotals: storeTotals,
+            cheapestSingleStore: cheapestSingleStore,
+            stores: stores,
+            zip: zip
+        )
+    }
+
+    static func matchOffer(item: GroceryItem, offer: CatalogOffer) -> MatchedOffer {
+        let itemTokens = GroceryParser.tokenize(item.name)
+        let haystack = ([offer.product, offer.category] + offer.aliases).joined(separator: " ")
+        let offerTokens = GroceryParser.tokenize(haystack)
+        let overlap = itemTokens.intersection(offerTokens)
+        let union = itemTokens.union(offerTokens)
+        var score = union.isEmpty ? 0 : Double(overlap.count) / Double(union.count)
+
+        let loweredName = item.name.lowercased()
+        let loweredAliases = offer.aliases.map { $0.lowercased() }
+        if loweredAliases.contains(loweredName) {
+            score += 0.6
+        } else if loweredAliases.contains(where: { loweredName.contains($0) || $0.contains(loweredName) }) {
+            score += 0.35
+        }
+        if !itemTokens.isEmpty && itemTokens.isSubset(of: offerTokens) {
+            score += 0.25
+        }
+
+        let packageCount = packagesNeeded(item: item, offer: offer)
+        let totalPrice = (offer.price * Double(packageCount)).roundedToCents()
+        return MatchedOffer(
+            offer: offer,
+            score: score,
+            packageCount: packageCount,
+            totalPrice: totalPrice,
+            purchaseLink: buildPurchaseLink(for: offer)
+        )
+    }
+
+    static func searchProducts(
+        query: String,
+        catalog: [CatalogOffer],
+        stores: [String] = defaultStores,
+        zip: String = "",
+        limit: Int = 6
+    ) -> [ProductSearchResult] {
+        let normalizedQuery = query
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard !normalizedQuery.isEmpty else { return [] }
+
+        let selectedStoreSet = Set(stores)
+        return catalog
+            .filter { selectedStoreSet.contains($0.store) }
+            .filter { zipMatches(offerZip: $0.zip, requestedZip: zip) }
+            .map { ProductSearchResult(offer: $0, score: productSearchScore(query: normalizedQuery, offer: $0)) }
+            .filter { $0.score >= 0.16 }
+            .sorted { first, second in
+                if first.score != second.score {
+                    return first.score > second.score
+                }
+                if first.price != second.price {
+                    return (first.price ?? 9_999) < (second.price ?? 9_999)
+                }
+                let firstServing = first.pricePerServing ?? 9_999
+                let secondServing = second.pricePerServing ?? 9_999
+                if firstServing != secondServing {
+                    return firstServing < secondServing
+                }
+                if first.store != second.store {
+                    return first.store < second.store
+                }
+                return first.name < second.name
+            }
+            .prefix(max(0, limit))
+            .map { $0 }
+    }
+
+    static func liveCatalogOffers(from results: [ProductSearchResult]) -> [CatalogOffer] {
+        var seen = Set<String>()
+        return results.compactMap { result in
+            guard result.dataSource == "store_api",
+                  let price = result.price,
+                  price.isFinite, price > 0,
+                  !result.zip.isEmpty, result.zip.lowercased() != "sample",
+                  !result.store.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else {
+                return nil
+            }
+
+            let key = [
+                result.provider.lowercased(),
+                result.store.lowercased(),
+                result.storeProductID.lowercased(),
+                result.name.lowercased(),
+                result.packageDescription.lowercased(),
+                result.zip.lowercased(),
+            ].joined(separator: "|")
+            guard seen.insert(key).inserted else { return nil }
+
+            let aliases = uniqueNonemptyStrings([
+                result.listItemText,
+                result.name,
+                result.brand,
+            ])
+            let servings: Double
+            if let pricePerServing = result.pricePerServing, pricePerServing > 0 {
+                servings = price / pricePerServing
+            } else {
+                servings = 0
+            }
+
+            return CatalogOffer(
+                store: result.store,
+                product: result.name,
+                category: result.category,
+                aliases: aliases,
+                sizeQuantity: 1,
+                sizeUnit: "item",
+                packageDescription: result.packageDescription,
+                price: price,
+                servings: servings,
+                url: result.url,
+                affiliateURL: "",
+                storeProductID: result.storeProductID,
+                provider: result.provider,
+                lastUpdated: "",
+                zip: result.zip,
+                notes: "Live provider price"
+            )
+        }
+    }
+
+    private static func packagesNeeded(item: GroceryItem, offer: CatalogOffer) -> Int {
+        if let servingsRequested = item.servingsRequested, offer.servings > 0 {
+            return max(1, Int(ceil(servingsRequested / offer.servings)))
+        }
+
+        let requestedBase = baseAmount(quantity: item.quantity, unit: item.unit)
+        let offerBase = baseAmount(quantity: offer.sizeQuantity, unit: offer.sizeUnit)
+        if let requestedBase,
+           let offerBase,
+           requestedBase.unit == offerBase.unit,
+           offerBase.quantity > 0 {
+            return max(1, Int(ceil(requestedBase.quantity / offerBase.quantity)))
+        }
+
+        if countUnits.contains(item.unit), countUnits.contains(offer.sizeUnit), offer.sizeQuantity > 0 {
+            return max(1, Int(ceil(item.quantity / offer.sizeQuantity)))
+        }
+
+        return max(1, Int(ceil(item.quantity)))
+    }
+
+    private static func uniqueNonemptyStrings(_ values: [String]) -> [String] {
+        var seen = Set<String>()
+        return values.compactMap { value in
+            let cleaned = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleaned.isEmpty else { return nil }
+            let key = cleaned.lowercased()
+            return seen.insert(key).inserted ? cleaned : nil
+        }
+    }
+
+    private static func baseAmount(quantity: Double, unit: String) -> (quantity: Double, unit: String)? {
+        let normalizedUnit = GroceryParser.normalizeUnit(unit)
+        if let multiplier = weightToOunces[normalizedUnit] {
+            return (quantity * multiplier, "weight_oz")
+        }
+        if let multiplier = volumeToFluidOunces[normalizedUnit] {
+            return (quantity * multiplier, "volume_fl_oz")
+        }
+        if normalizedUnit == "dozen" {
+            return (quantity * 12, "count")
+        }
+        if normalizedUnit == "ct" {
+            return (quantity, "count")
+        }
+        return nil
+    }
+
+    private static func buildStoreTotals(itemResults: [ItemAnalysis], stores: [String]) -> [StorePlan] {
+        stores.map { store in
+            var total = 0.0
+            var items: [StorePlanItem] = []
+            var missing: [String] = []
+
+            for itemResult in itemResults {
+                let offers = itemResult.offers.filter { $0.offer.store == store }
+                guard let best = offers.min(by: { first, second in
+                    if first.totalPrice != second.totalPrice {
+                        return first.totalPrice < second.totalPrice
+                    }
+                    return (first.pricePerServing ?? 9_999) < (second.pricePerServing ?? 9_999)
+                }) else {
+                    missing.append(itemResult.item.name)
+                    continue
+                }
+
+                total += best.totalPrice
+                items.append(StorePlanItem(itemName: itemResult.item.name, match: best))
+            }
+
+            return StorePlan(
+                store: store,
+                total: total.roundedToCents(),
+                items: items,
+                missing: missing
+            )
+        }
+        .sorted {
+            if $0.missingCount != $1.missingCount {
+                return $0.missingCount < $1.missingCount
+            }
+            let firstTotal = $0.total == 0 ? 999_999 : $0.total
+            let secondTotal = $1.total == 0 ? 999_999 : $1.total
+            return firstTotal < secondTotal
+        }
+    }
+
+    private static func buildPurchaseLink(for offer: CatalogOffer) -> PurchaseLink? {
+        if let affiliateURL = safeURL(offer.affiliateURL) {
+            return PurchaseLink(url: affiliateURL, type: .affiliate, source: "catalog-affiliate-url")
+        }
+        if let url = safeURL(offer.url) {
+            return PurchaseLink(url: url, type: .store, source: "catalog-url")
+        }
+        return nil
+    }
+
+    private static func safeURL(_ value: String) -> URL? {
+        guard let url = URL(string: value.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme),
+              url.host != nil
+        else {
+            return nil
+        }
+        return url
+    }
+
+    private static func productSearchScore(query: String, offer: CatalogOffer) -> Double {
+        let queryTokens = GroceryParser.tokenize(query)
+        let haystack = ([offer.product, offer.category, offer.store, offer.provider] + offer.aliases)
+            .joined(separator: " ")
+        let offerTokens = GroceryParser.tokenize(haystack)
+        guard !queryTokens.isEmpty, !offerTokens.isEmpty else { return 0 }
+
+        let overlap = queryTokens.intersection(offerTokens)
+        let union = queryTokens.union(offerTokens)
+        var score = union.isEmpty ? 0 : Double(overlap.count) / Double(union.count)
+
+        let loweredQuery = query.lowercased()
+        let loweredProduct = offer.product.lowercased()
+        let loweredAliases = offer.aliases.map { $0.lowercased() }
+
+        if loweredQuery == loweredProduct {
+            score += 0.75
+        } else if loweredProduct.contains(loweredQuery) {
+            score += 0.35
+        }
+        if loweredAliases.contains(loweredQuery) {
+            score += 0.55
+        } else if loweredAliases.contains(where: { loweredQuery.contains($0) || $0.contains(loweredQuery) }) {
+            score += 0.25
+        }
+        if queryTokens.isSubset(of: offerTokens) {
+            score += 0.2
+        }
+
+        return score
+    }
+
+    private static func zipMatches(offerZip: String, requestedZip: String) -> Bool {
+        let trimmedRequest = requestedZip.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedRequest.isEmpty else { return true }
+        let trimmedOffer = offerZip.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmedOffer.isEmpty || trimmedOffer.lowercased() == "sample" || trimmedOffer == trimmedRequest
+    }
+}
+
+extension CatalogOffer {
+    var isSample: Bool {
+        zip.lowercased() == "sample" || notes.lowercased().contains("sample placeholder")
+    }
+}
+
+private extension Double {
+    func roundedToCents() -> Double {
+        roundedTo(places: 2)
+    }
+
+    func roundedTo(places: Int) -> Double {
+        let divisor = pow(10.0, Double(places))
+        return (self * divisor).rounded() / divisor
+    }
+}

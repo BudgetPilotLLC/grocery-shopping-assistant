@@ -3,118 +3,205 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#2f6b3f">
   <title>PantryCents</title>
   <link rel="stylesheet" href="/styles.css">
-  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js" defer></script>
+  <script src="https://unpkg.com/lucide@1.34.0/dist/umd/lucide.js" integrity="sha384-frWQkjuw7X/yo4G2C2YnAAbkHHi7uBnMwf577mOjXDG0me9gl8Yrdyu1BhvS7WX5" crossorigin="anonymous" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.min.js" integrity="sha384-AkNSQdptcXlJ0/NBZc4qGk86cDVXcCevwoWgEKIpHOEfbvlXGLlIkimQtONt8KNf" crossorigin="anonymous" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-mark">P</div>
-      <div>
-        <h1>PantryCents</h1>
-        <p id="catalogStatus">Loading catalog</p>
+  <main class="auth-gate" id="authGate">
+    <section class="auth-panel" aria-labelledby="authTitle">
+      <div class="auth-brand">
+        <div class="brand-mark" aria-hidden="true">P</div>
+        <div>
+          <p class="brand-name">PantryCents</p>
+          <p class="brand-subtitle">Your grocery list, wherever you shop.</p>
+        </div>
       </div>
-    </div>
-    <div class="actions">
-      <button class="icon-button" id="loadNoteButton" title="Load saved note">
-        <i data-lucide="refresh-cw"></i>
-        <span>Load List</span>
-      </button>
-      <button class="primary-button" id="analyzeButton">
-        <i data-lucide="calculator"></i>
-        <span>Analyze</span>
-      </button>
-    </div>
-  </header>
-
-  <main class="app-shell">
-    <aside class="sidebar">
-      <section class="panel list-panel">
-        <div class="panel-header">
-          <h2>List</h2>
-          <span id="listCount">0 items</span>
+      <div id="authContent" aria-live="polite">
+        <div class="auth-loading">
+          <span class="spinner" aria-hidden="true"></span>
+          <p>Connecting securely</p>
         </div>
-        <textarea id="noteInput" spellcheck="false"></textarea>
-      </section>
-
-      <section class="panel">
-        <div class="panel-header">
-          <h2>Stores</h2>
-        </div>
-        <div class="store-toggles" id="storeToggles"></div>
-      </section>
-
-      <section class="panel settings-grid">
-        <label>
-          <span>ZIP</span>
-          <input id="zipInput" inputmode="numeric" maxlength="10" placeholder="Optional">
-        </label>
-        <label>
-          <span>Webhook</span>
-          <input id="webhookInput" readonly value="/api/apple-note">
-        </label>
-        <label>
-          <span>List File</span>
-          <input id="sourceInput" readonly value="Loading">
-        </label>
-      </section>
-    </aside>
-
-    <section class="workspace">
-      <section class="metrics" aria-label="Basket totals">
-        <article class="metric">
-          <span>Split Basket</span>
-          <strong id="splitTotal">$0.00</strong>
-        </article>
-        <article class="metric">
-          <span>Single Store</span>
-          <strong id="singleStore">$0.00</strong>
-        </article>
-        <article class="metric">
-          <span>Matched</span>
-          <strong id="matchedCount">0 / 0</strong>
-        </article>
-        <article class="metric">
-          <span>Avg Serving</span>
-          <strong id="avgServing">$0.00</strong>
-        </article>
-      </section>
-
-      <section class="panel">
-        <div class="panel-header">
-          <h2>Cheapest By Item</h2>
-          <span id="updatedStatus">Ready</span>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Item</th>
-                <th>Qty</th>
-                <th>Store</th>
-                <th>Product</th>
-                <th>Package</th>
-                <th>Total</th>
-                <th>Serving</th>
-              </tr>
-            </thead>
-            <tbody id="itemsBody"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <section class="store-plans" id="storePlans"></section>
-
-      <section class="panel hidden" id="missingPanel">
-        <div class="panel-header">
-          <h2>Missing</h2>
-          <span id="missingCount">0 items</span>
-        </div>
-        <div class="missing-list" id="missingList"></div>
-      </section>
+      </div>
+      <p class="auth-status hidden" id="authStatus" role="alert"></p>
     </section>
+    <footer class="public-links auth-footer" aria-label="PantryCents information">
+      <a href="/about.html">About</a>
+      <a href="/privacy.html">Privacy</a>
+      <a href="/support.html">Support</a>
+      <a href="/terms.html">Terms</a>
+    </footer>
   </main>
+
+  <div class="app-view hidden" id="appView">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">P</div>
+        <div>
+          <h1>PantryCents</h1>
+          <p id="catalogStatus">Connecting</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div class="sync-status" id="syncStatus" role="status">
+          <i data-lucide="cloud-check"></i>
+          <span>Synced</span>
+        </div>
+        <button class="icon-button" id="syncButton" type="button" title="Reload cloud list" aria-label="Reload cloud list">
+          <i data-lucide="refresh-cw"></i>
+        </button>
+        <div class="account-summary">
+          <i data-lucide="circle-user-round"></i>
+          <span id="accountEmail"></span>
+        </div>
+        <button class="icon-button" id="manageAccount" type="button" title="Account settings" aria-label="Account settings">
+          <i data-lucide="settings"></i>
+        </button>
+        <dialog id="accountDialog" aria-labelledby="manageTitle">
+          <h2 id="manageTitle">Account settings</h2>
+          <p id="manageEmail"></p>
+          <form id="changePassword" class="auth-form">
+            <input type="password" autocomplete="new-password" aria-label="New password" placeholder="New password" required minlength="8" maxlength="256">
+            <input type="password" autocomplete="new-password" aria-label="Repeat password" placeholder="Repeat password" required>
+            <button type="submit">Change password</button>
+          </form>
+          <p role="status" id="accountFeedback"></p>
+          <button type="button" id="deleteAccount">Delete account permanently</button>
+          <button type="button" id="closeAccount">Close</button>
+        </dialog>
+        <button class="icon-button" id="signOutButton" type="button" title="Sign out" aria-label="Sign out">
+          <i data-lucide="log-out"></i>
+        </button>
+      </div>
+    </header>
+
+    <main class="app-shell">
+      <aside class="sidebar">
+        <section class="panel list-panel">
+          <div class="panel-header list-heading">
+            <div>
+              <h2>Grocery List</h2>
+              <div class="list-counts" id="listCounts"></div>
+            </div>
+            <span id="listCount">0 items</span>
+          </div>
+
+          <form class="add-item-form" id="addItemForm">
+            <label class="sr-only" for="addItemInput">Add grocery item</label>
+            <input id="addItemInput" autocomplete="off" minlength="1" maxlength="200" placeholder="Add an item">
+            <button class="primary-icon-button" type="submit" title="Add item" aria-label="Add item">
+              <i data-lucide="plus"></i>
+            </button>
+          </form>
+
+          <div class="checklist" id="checklist"></div>
+
+          <button class="clear-checked-button hidden" id="clearCheckedButton" type="button">
+            <i data-lucide="list-x"></i>
+            <span>Clear checked</span>
+          </button>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <h2>Stores</h2>
+            <span id="storeCount"></span>
+          </div>
+          <div class="store-toggles" id="storeToggles"></div>
+        </section>
+
+        <section class="panel location-panel">
+          <label for="zipInput">
+            <span>Shopping ZIP</span>
+            <span class="input-with-icon">
+              <i data-lucide="map-pin"></i>
+              <input id="zipInput" inputmode="numeric" autocomplete="postal-code" maxlength="10" pattern="[0-9]{5}(-[0-9]{4})?" placeholder="ZIP code">
+            </span>
+          </label>
+        </section>
+      </aside>
+
+      <section class="workspace">
+        <div class="workspace-heading">
+          <div>
+            <h2>Compare</h2>
+            <p id="updatedStatus">Ready</p>
+          </div>
+          <button class="primary-button" id="analyzeButton" type="button">
+            <i data-lucide="calculator"></i>
+            <span>Compare list</span>
+          </button>
+        </div>
+
+        <section class="metrics" aria-label="Basket totals">
+          <article class="metric">
+            <span>Split Basket</span>
+            <strong id="splitTotal">$0.00</strong>
+          </article>
+          <article class="metric">
+            <span>Single Store</span>
+            <strong id="singleStore">n/a</strong>
+          </article>
+          <article class="metric">
+            <span>Matched</span>
+            <strong id="matchedCount">0 / 0</strong>
+          </article>
+          <article class="metric">
+            <span>Avg Serving</span>
+            <strong id="avgServing">n/a</strong>
+          </article>
+        </section>
+
+        <section class="panel results-panel">
+          <div class="panel-header">
+            <h2>Cheapest By Item</h2>
+            <span id="resultsStatus">Unchecked items</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Qty</th>
+                  <th>Store</th>
+                  <th>Product</th>
+                  <th>Link</th>
+                  <th>Package</th>
+                  <th>Total</th>
+                  <th>Serving</th>
+                </tr>
+              </thead>
+              <tbody id="itemsBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="store-plans" id="storePlans"></section>
+
+        <section class="panel hidden" id="missingPanel">
+          <div class="panel-header">
+            <h2>Missing</h2>
+            <span id="missingCount">0 items</span>
+          </div>
+          <div class="missing-list" id="missingList"></div>
+        </section>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <span>PantryCents by BudgetPilotLLC</span>
+      <nav class="public-links" aria-label="PantryCents information">
+        <a href="/about.html">About</a>
+        <a href="/privacy.html">Privacy</a>
+        <a href="/support.html">Support</a>
+        <a href="/terms.html">Terms</a>
+      </nav>
+    </footer>
+  </div>
+
+  <div class="toast hidden" id="toast" role="status"></div>
 </body>
 </html>

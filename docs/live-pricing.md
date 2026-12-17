@@ -1,13 +1,18 @@
 # Live Pricing Plan
 
-The app is ready for live price providers, but the first version intentionally uses `data/catalog.csv` because grocery prices are location-specific and most retailer websites do not provide simple public price APIs.
+The app combines the local `data/catalog.csv` fallback with approved live providers. Grocery prices remain location-specific, and most retailer websites do not provide simple public price APIs.
 
 ## Recommended Provider Order
 
-1. Instacart Developer Platform
-2. Amazon Creators/Product Advertising API for Amazon.com offers
-3. Manual CSV import for stores without public APIs
-4. Paid grocery data provider, if the budget makes sense
+1. Kroger Products and Locations APIs, implemented and live-tested
+2. Instacart Developer Platform when applications reopen
+3. Amazon Creators API for Amazon.com offers
+4. Manual CSV import for stores without public APIs
+5. Paid grocery data provider, if the budget makes sense
+
+## Kroger
+
+PantryCents now uses Kroger's Locations API to resolve a store from the customer's ZIP code and its Products API to return local prices and availability. Certification OAuth and a live `whole milk` product search were verified on August 25, 2026. The backend owns the OAuth secret; the iOS app only calls PantryCents' product-search endpoint.
 
 ## Instacart
 

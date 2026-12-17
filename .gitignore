@@ -1,7 +1,9 @@
+supabase/.temp/
 .env
 .venv/
 __pycache__/
 *.pyc
 .pytest_cache/
 github-pages-upload.zip
-
+ios/Config/LocalAuth.xcconfig
+*.xcuserstate

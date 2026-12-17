@@ -26,7 +26,7 @@ VOLUME_TO_FL_OZ = {
 }
 
 COUNT_UNITS = {"ct", "item", "pack", "bag", "box", "bunch", "can", "jar", "loaf"}
-DEFAULT_STORES = ["Amazon", "Amazon Fresh", "Publix", "Aldi", "Sam's Club"]
+DEFAULT_STORES = ["Amazon", "Amazon Fresh", "Publix", "Aldi", "Sam's Club", "Kroger"]
 
 
 @dataclass
@@ -41,6 +41,9 @@ class CatalogOffer:
     price: float
     servings: float
     url: str
+    affiliate_url: str
+    store_product_id: str
+    provider: str
     last_updated: str
     zip: str
     notes: str
@@ -103,6 +106,9 @@ def load_catalog(path: Path) -> list[CatalogOffer]:
                     price=parse_float(row.get("price"), 0.0),
                     servings=parse_float(row.get("servings"), 0.0),
                     url=row.get("url", "").strip(),
+                    affiliate_url=row.get("affiliate_url", "").strip(),
+                    store_product_id=row.get("store_product_id", "").strip(),
+                    provider=row.get("provider", "").strip(),
                     last_updated=row.get("last_updated", "").strip(),
                     zip=row.get("zip", "").strip(),
                     notes=row.get("notes", "").strip(),
@@ -128,7 +134,17 @@ def analyze_items(
 ) -> dict:
     selected_stores = list(stores or DEFAULT_STORES)
     selected_store_set = set(selected_stores)
-    all_offers = [offer for offer in catalog if offer.store in selected_store_set]
+    rows = list(catalog)
+    def is_sample(row: CatalogOffer) -> bool:
+        return row.zip.lower() == "sample" or "sample placeholder" in row.notes.lower()
+
+    demo = bool(rows) and all(is_sample(row) for row in rows)
+    all_offers = [
+        row for row in rows
+        if is_sample(row) == demo and row.store in selected_store_set
+        and math.isfinite(row.price) and row.price > 0
+        and (demo or not row.zip or row.zip == zip_code.strip())
+    ]
 
     item_results = []
     split_total = 0.0
@@ -152,12 +168,14 @@ def analyze_items(
             {
                 **item.to_dict(),
                 "best_offer": best.to_dict() if best else None,
-                "offers": [match.to_dict() for match in matches[:8]],
+                "offers": [match.to_dict() for match in matches],
             }
         )
 
     store_totals = build_store_totals(item_results, selected_stores)
-    complete_store_totals = [entry for entry in store_totals if entry["missing_count"] == 0]
+    for item in item_results:
+        item["offers"] = item["offers"][:8]
+    complete_store_totals = [entry for entry in store_totals if item_results and entry["missing_count"] == 0]
     cheapest_single_store = min(complete_store_totals, key=lambda entry: entry["total"], default=None)
 
     serving_prices = [
@@ -169,6 +187,7 @@ def analyze_items(
     return {
         "items": item_results,
         "missing": [item for item in item_results if item["best_offer"] is None],
+        "demo_prices": demo,
         "split_total": round(split_total, 2),
         "matched_count": matched_count,
         "item_count": len(item_results),
@@ -216,8 +235,6 @@ def packages_needed(item: GroceryItem, offer: CatalogOffer) -> int:
         return max(1, math.ceil(requested_base[0] / offer_base[0]))
 
     if item.unit in COUNT_UNITS and offer.size_unit in COUNT_UNITS and offer.size_qty > 0:
-        if item.unit == "item":
-            return max(1, math.ceil(item.quantity))
         return max(1, math.ceil(item.quantity / offer.size_qty))
 
     return max(1, math.ceil(item.quantity))

@@ -1,0 +1,842 @@
+import XCTest
+
+final class PantryCentsCoreTests: XCTestCase {
+    func testRecoveryRoutingAndDeletionScope() throws {
+        XCTAssertTrue(SupabaseAuthClient.isRecoveryLink(URL(string: "pantrycents://auth/confirm#type=recovery")!))
+        XCTAssertFalse(SupabaseAuthClient.isRecoveryLink(URL(string: "pantrycents://auth/confirm#type=signup")!))
+        let config = PantryAuthConfiguration(supabaseURL: PantryAuthConfiguration.defaultSupabaseURL,
+            supabaseAnonKey: "anon-public-key", appleRedirectURL: nil, appleSignInEnabled: false,
+            googleIOSClientID: "", googleReversedClientID: "", googleSignInEnabled: false)
+        var user = testAuthSession()
+        let request = try SupabaseAuthClient.deletionRequest(configuration: config, user: user)
+        XCTAssertEqual(request.url?.path, "/functions/v1/delete-account")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(try JSONDecoder().decode([String:String].self, from: XCTUnwrap(request.httpBody)), ["confirm":"DELETE"])
+        user.expiresAt = .distantPast
+        XCTAssertThrowsError(try SupabaseAuthClient.deletionRequest(configuration: config, user: user))
+    }
+    func testProviderBasketRejectsSamplesAndOtherZIPs() {
+        let prices = [
+            offer(store: "Aldi", product: "Milk", aliases: ["milk"], price: 1, zip: "Sample"),
+            offer(store: "Kroger", product: "Milk", aliases: ["milk"], price: 2, zip: "45202"),
+            offer(store: "Kroger", product: "Milk", aliases: ["milk"], price: 4, zip: "32801"),
+        ]
+        let result = PricingEngine.analyze(text: "milk", catalog: prices, stores: ["Aldi", "Kroger"], zip: "32801")
+        XCTAssertEqual(result.splitTotal, 4)
+        XCTAssertEqual(result.cheapestSingleStore?.store, "Kroger")
+        XCTAssertEqual(PricingEngine.analyze(text: "milk", catalog: prices, stores: ["Aldi"], zip: "32801").matchedCount, 0)
+    }
+
+    func testNinthOfferCountsForStoreTotals() {
+        let cheap = offer(store: "Aldi", product: "Milk", aliases: ["milk"], price: 1)
+        let other = offer(store: "Publix", product: "Milk", aliases: ["milk"], price: 3)
+        let result = PricingEngine.analyze(text: "milk", catalog: Array(repeating: cheap, count: 8) + [other], stores: ["Aldi", "Publix"])
+        XCTAssertEqual(result.storeTotals.first { $0.store == "Publix" }?.missingCount, 0)
+    }
+    func testSharedInputValidationBoundsAndNormalizesValues() {
+        XCTAssertTrue(PantryInput.isValidEmail(" Haley@example.com "))
+        XCTAssertTrue(PantryInput.isValidEmail("haley+shopping@example.com"))
+        XCTAssertFalse(PantryInput.isValidEmail("not-an-email"))
+        XCTAssertFalse(PantryInput.isValidEmail("haley @example.com"))
+        XCTAssertFalse(PantryInput.isValidEmail("haley@exam<ple.com"))
+        XCTAssertTrue(PantryInput.isValidPassword(String(repeating: "a", count: 8)))
+        XCTAssertFalse(PantryInput.isValidPassword(String(repeating: "a", count: 257)))
+        XCTAssertEqual(PantryInput.verificationCode("12a34 5678"), "12345678")
+        XCTAssertEqual(PantryInput.zipCode("30301 1234"), "30301-1234")
+        XCTAssertTrue(PantryInput.isCompleteZIPCode("30301-1234"))
+        XCTAssertFalse(PantryInput.isCompleteZIPCode("303"))
+    }
+
+    func testGroceryInputIsBoundedAtTheModelLayer() {
+        let longItem = String(repeating: "a", count: PantryInput.maxGroceryItemLength + 20)
+        XCTAssertEqual(
+            GroceryListEntry.cleanedText(longItem).count,
+            PantryInput.maxGroceryItemLength
+        )
+        XCTAssertEqual(
+            GroceryListEntry.cleanedText("O'Brien's milk\u{0000} 2%"),
+            "O'Brien's milk 2%"
+        )
+
+        let longList = Array(
+            repeating: "milk",
+            count: PantryInput.maxGroceryListItems + 10
+        ).joined(separator: "\n")
+        XCTAssertEqual(
+            GroceryListEntry.entries(fromNoteText: longList).count,
+            PantryInput.maxGroceryListItems
+        )
+    }
+
+    func testParserParsesCommonGroceryLines() {
+        let items = GroceryParser.parseNoteText(
+            """
+            Groceries:
+            - 1 gal whole milk
+            - 12 eggs
+            - rice (servings 10)
+            bananas x2
+            """
+        )
+
+        XCTAssertEqual(items.map(\.name), ["whole milk", "eggs", "rice", "bananas"])
+        XCTAssertEqual(items[0].quantity, 1)
+        XCTAssertEqual(items[0].unit, "gal")
+        XCTAssertEqual(items[1].quantity, 12)
+        XCTAssertEqual(items[1].unit, "item")
+        XCTAssertEqual(items[2].servingsRequested, 10)
+        XCTAssertEqual(items[3].quantity, 2)
+        XCTAssertEqual(items[3].unit, "ct")
+    }
+
+    func testPricingAnalyzesSplitBasket() {
+        let catalog = [
+            offer(store: "Aldi", product: "Whole Milk", aliases: ["milk", "whole milk"], price: 3.15),
+            offer(store: "Publix", product: "Whole Milk", aliases: ["milk", "whole milk"], price: 4.49),
+            offer(store: "Aldi", product: "Large Eggs", aliases: ["eggs"], sizeQuantity: 12, price: 2.89),
+            offer(store: "Publix", product: "Large Eggs", aliases: ["eggs"], sizeQuantity: 12, price: 3.69),
+        ]
+
+        let analysis = PricingEngine.analyze(
+            text: "- milk\n- 12 eggs",
+            catalog: catalog,
+            stores: ["Aldi", "Publix"]
+        )
+
+        XCTAssertEqual(analysis.itemCount, 2)
+        XCTAssertEqual(analysis.matchedCount, 2)
+        XCTAssertEqual(analysis.splitTotal, 6.04)
+        XCTAssertEqual(analysis.cheapestSingleStore?.store, "Aldi")
+    }
+
+    func testKrogerIsAvailableAsALiveOnlyStore() {
+        XCTAssertTrue(PricingEngine.defaultStores.contains("Kroger"))
+        XCTAssertTrue(PricingEngine.liveOnlyStores.contains("Kroger"))
+    }
+
+    func testImportURLAcceptsShortcutsText() {
+        let url = URL(string: "pantrycents://import?text=Groceries%3A%0A-%20milk%0A-%20eggs")!
+
+        XCTAssertEqual(ListImportURL.text(from: url), "Groceries:\n- milk\n- eggs")
+    }
+
+    func testImportURLRejectsUnexpectedScheme() {
+        let url = URL(string: "https://example.com/import?text=milk")!
+
+        XCTAssertNil(ListImportURL.text(from: url))
+    }
+
+    func testListEntriesIgnoreHeadingsAndTrackActiveText() {
+        let entries = GroceryListEntry.entries(
+            fromNoteText: "Groceries:\n- milk\n- eggs\nPublix:\n- bananas"
+        )
+
+        XCTAssertEqual(entries.map(\.text), ["milk", "eggs", "bananas"])
+
+        var checkedEntries = entries
+        checkedEntries[1].isChecked = true
+        XCTAssertEqual(checkedEntries.activeNoteText, "milk\nbananas")
+        XCTAssertEqual(checkedEntries.allNoteText, "milk\neggs\nbananas")
+        XCTAssertEqual(checkedEntries.activeCount, 2)
+        XCTAssertEqual(checkedEntries.checkedCount, 1)
+    }
+
+    func testListEntryCleanupSupportsChecklistEditing() {
+        XCTAssertEqual(GroceryListEntry.cleanedText("- milk # cold section"), "milk")
+        XCTAssertEqual(GroceryListEntry.cleanedText("[x] eggs"), "eggs")
+        XCTAssertEqual(GroceryListEntry.cleanedText("todo: bananas"), "bananas")
+    }
+
+    func testProductSearchFindsGenericCatalogMatches() {
+        let catalog = [
+            offer(store: "Aldi", product: "Whole Milk", aliases: ["milk", "whole milk"], price: 3.15),
+            offer(store: "Publix", product: "Publix Whole Milk", aliases: ["milk", "whole milk"], price: 4.49),
+            offer(store: "Aldi", product: "Large Eggs", aliases: ["eggs"], sizeQuantity: 12, price: 2.89),
+        ]
+
+        let matches = PricingEngine.searchProducts(
+            query: "milk",
+            catalog: catalog,
+            stores: ["Aldi", "Publix"],
+            limit: 3
+        )
+
+        XCTAssertEqual(matches.count, 2)
+        XCTAssertTrue(matches.contains { $0.name == "Whole Milk" })
+        XCTAssertTrue(matches.allSatisfy { $0.listItemText.contains("Milk") })
+    }
+
+    func testProductSearchFiltersStoresAndKeepsSampleZipRows() {
+        let catalog = [
+            offer(store: "Aldi", product: "Large Eggs", aliases: ["eggs"], sizeQuantity: 12, price: 2.89),
+            offer(store: "Publix", product: "Large Eggs", aliases: ["eggs"], sizeQuantity: 12, price: 3.69),
+        ]
+
+        let matches = PricingEngine.searchProducts(
+            query: "eggs",
+            catalog: catalog,
+            stores: ["Aldi"],
+            zip: "30301",
+            limit: 3
+        )
+
+        XCTAssertEqual(matches.map(\.store), ["Aldi"])
+    }
+
+    func testLiveStoreResultsBecomeComparisonOffers() throws {
+        let liveResult = ProductSearchResult(
+            id: "store-api:kroger-milk",
+            name: "Simple Truth Organic Whole Milk",
+            listItemText: "Simple Truth Organic Whole Milk",
+            category: "Dairy",
+            store: "Kroger",
+            provider: "kroger",
+            brand: "Simple Truth Organic",
+            storeProductID: "0001111041700",
+            packageDescription: "1/2 gal",
+            price: 3.99,
+            pricePerServing: nil,
+            url: "https://www.kroger.com/p/0001111041700",
+            zip: "45202",
+            score: 1.2,
+            dataSource: "store_api"
+        )
+        let identityOnlyResult = ProductSearchResult(
+            id: "usda:milk",
+            name: "Branded Whole Milk",
+            listItemText: "Branded Whole Milk",
+            store: "",
+            provider: "usda_fdc",
+            brand: "Example",
+            packageDescription: "1 gal",
+            price: nil,
+            pricePerServing: nil,
+            score: 1,
+            dataSource: "product_catalog"
+        )
+
+        let offers = PricingEngine.liveCatalogOffers(
+            from: [liveResult, liveResult, identityOnlyResult]
+        )
+
+        let offer = try XCTUnwrap(offers.first)
+        XCTAssertEqual(offers.count, 1)
+        XCTAssertEqual(offer.store, "Kroger")
+        XCTAssertEqual(offer.product, "Simple Truth Organic Whole Milk")
+        XCTAssertEqual(offer.price, 3.99)
+        XCTAssertEqual(offer.packageDescription, "1/2 gal")
+        XCTAssertEqual(offer.storeProductID, "0001111041700")
+        XCTAssertEqual(offer.provider, "kroger")
+        XCTAssertEqual(offer.zip, "45202")
+        XCTAssertEqual(offer.notes, "Live provider price")
+
+        let analysis = PricingEngine.analyze(
+            text: "whole milk",
+            catalog: offers,
+            stores: ["Kroger"],
+            zip: "45202"
+        )
+        XCTAssertEqual(analysis.splitTotal, 3.99)
+        XCTAssertEqual(analysis.items.first?.bestOffer?.purchaseLink?.url.absoluteString, liveResult.url)
+    }
+
+    func testBackendURLBuildsExpectedEndpoints() throws {
+        let baseURL = try XCTUnwrap(BackendURL.normalizedBaseURL(from: "127.0.0.1:8787/api/"))
+
+        XCTAssertEqual(baseURL.absoluteString, "http://127.0.0.1:8787/api")
+        XCTAssertEqual(
+            BackendURL.endpoint("/api/latest-list", baseURL: baseURL)?.absoluteString,
+            "http://127.0.0.1:8787/api/latest-list"
+        )
+        XCTAssertEqual(
+            BackendURL.endpoint("/api/apple-note", baseURL: baseURL)?.absoluteString,
+            "http://127.0.0.1:8787/api/apple-note"
+        )
+    }
+
+    func testBackendURLRejectsUnsupportedSchemes() {
+        XCTAssertNil(BackendURL.normalizedBaseURL(from: "javascript:alert(1)"))
+        XCTAssertNil(BackendURL.normalizedBaseURL(from: "file:///tmp/pantry.txt"))
+        XCTAssertNil(BackendURL.normalizedBaseURL(from: "http://api.example.com"))
+        XCTAssertEqual(
+            BackendURL.normalizedBaseURL(from: "api.example.com")?.absoluteString,
+            "https://api.example.com"
+        )
+    }
+
+    func testBackendProductSearchRequestIncludesStoreAndZipFilters() throws {
+        let configuration = PantryBackendConfiguration(
+            mode: .budgetPilotBackend,
+            baseURL: "http://127.0.0.1:8787",
+            token: "local-token",
+            signInProvider: .none
+        )
+
+        let request = try BackendClient.productSearchRequest(
+            configuration: configuration,
+            userAccessToken: "signed-in-access-token",
+            query: "whole milk",
+            stores: ["Amazon", "Aldi"],
+            zip: "30301",
+            limit: 4
+        )
+
+        let components = try XCTUnwrap(URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false))
+        XCTAssertEqual(components.path, "/api/products/search")
+        XCTAssertEqual(components.queryItems?.first(where: { $0.name == "q" })?.value, "whole milk")
+        XCTAssertEqual(components.queryItems?.filter { $0.name == "store" }.compactMap(\.value), ["Amazon", "Aldi"])
+        XCTAssertEqual(components.queryItems?.first(where: { $0.name == "zip" })?.value, "30301")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Grocery-Token"), "local-token")
+        XCTAssertEqual(
+            request.value(forHTTPHeaderField: "Authorization"),
+            "Bearer signed-in-access-token"
+        )
+    }
+
+    func testAuthConfigurationTreatsBuildSettingPlaceholdersAsMissing() {
+        let configuration = PantryAuthConfiguration(
+            supabaseURL: PantryAuthConfiguration.defaultSupabaseURL,
+            supabaseAnonKey: "$(PANTRYCENTS_SUPABASE_ANON_KEY)",
+            appleRedirectURL: URL(string: "https://lrrzzznsdgclfdmdrsxp.supabase.co/auth/v1/callback"),
+            appleSignInEnabled: PantryAuthConfiguration.cleanedBool("$(PANTRYCENTS_APPLE_SIGN_IN_ENABLED)"),
+            googleIOSClientID: PantryAuthConfiguration.cleanedValue("$(PANTRYCENTS_GOOGLE_IOS_CLIENT_ID)"),
+            googleReversedClientID: "",
+            googleSignInEnabled: false
+        )
+
+        XCTAssertFalse(configuration.isSupabaseClientConfigured)
+        XCTAssertEqual(configuration.missingItems(for: .apple), ["Supabase public key", "Waiting for Apple Developer Program"])
+    }
+
+    func testGoogleConfigurationRequiresPublicIDsAndEnabledFeature() {
+        let configuration = PantryAuthConfiguration(
+            supabaseURL: PantryAuthConfiguration.defaultSupabaseURL,
+            supabaseAnonKey: "public-client-key",
+            appleRedirectURL: nil,
+            appleSignInEnabled: false,
+            googleIOSClientID: "123.apps.googleusercontent.com",
+            googleReversedClientID: "com.googleusercontent.apps.123",
+            googleSignInEnabled: true
+        )
+
+        XCTAssertTrue(configuration.isGoogleSignInConfigured)
+        XCTAssertEqual(configuration.missingItems(for: .google), [])
+    }
+
+    func testSupabaseIDTokenRequestUsesAnonKeyOnly() throws {
+        let configuration = PantryAuthConfiguration(
+            supabaseURL: PantryAuthConfiguration.defaultSupabaseURL,
+            supabaseAnonKey: "anon-public-key",
+            appleRedirectURL: nil,
+            appleSignInEnabled: true,
+            googleIOSClientID: "",
+            googleReversedClientID: "",
+            googleSignInEnabled: false
+        )
+
+        let request = try SupabaseAuthClient.idTokenRequest(
+            configuration: configuration,
+            provider: .apple,
+            idToken: "identity-token",
+            nonce: "raw-nonce"
+        )
+
+        XCTAssertEqual(
+            request.url?.absoluteString,
+            "https://lrrzzznsdgclfdmdrsxp.supabase.co/auth/v1/token?grant_type=id_token"
+        )
+        XCTAssertEqual(request.value(forHTTPHeaderField: "apikey"), "anon-public-key")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer anon-public-key")
+
+        let body = try XCTUnwrap(request.httpBody)
+        let payload = try JSONSerialization.jsonObject(with: body) as? [String: String]
+        XCTAssertEqual(payload?["provider"], "apple")
+        XCTAssertEqual(payload?["id_token"], "identity-token")
+        XCTAssertEqual(payload?["nonce"], "raw-nonce")
+        XCTAssertFalse(String(data: body, encoding: .utf8)?.contains("service") ?? true)
+    }
+
+    func testSupabaseGoogleIDTokenRequestIncludesAccessTokenAndOmitsNonce() throws {
+        let configuration = PantryAuthConfiguration(
+            supabaseURL: PantryAuthConfiguration.defaultSupabaseURL,
+            supabaseAnonKey: "anon-public-key",
+            appleRedirectURL: nil,
+            appleSignInEnabled: false,
+            googleIOSClientID: "123.apps.googleusercontent.com",
+            googleReversedClientID: "com.googleusercontent.apps.123",
+            googleSignInEnabled: true
+        )
+
+        let request = try SupabaseAuthClient.idTokenRequest(
+            configuration: configuration,
+            provider: .google,
+            idToken: "google-id-token",
+            providerAccessToken: "google-access-token"
+        )
+
+        let body = try XCTUnwrap(request.httpBody)
+        let payload = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: body) as? [String: String]
+        )
+        XCTAssertEqual(payload["provider"], "google")
+        XCTAssertEqual(payload["id_token"], "google-id-token")
+        XCTAssertEqual(payload["access_token"], "google-access-token")
+        XCTAssertNil(payload["nonce"])
+    }
+
+    func testSupabaseEmailPasswordRequestsUseClientKeyAndExpectedEndpoints() throws {
+        let configuration = PantryAuthConfiguration(
+            supabaseURL: PantryAuthConfiguration.defaultSupabaseURL,
+            supabaseAnonKey: "anon-public-key",
+            appleRedirectURL: nil,
+            appleSignInEnabled: false,
+            googleIOSClientID: "",
+            googleReversedClientID: "",
+            googleSignInEnabled: false
+        )
+
+        let signInRequest = try SupabaseAuthClient.emailPasswordRequest(
+            configuration: configuration,
+            endpoint: "token",
+            queryItems: [URLQueryItem(name: "grant_type", value: "password")],
+            email: "HALey@example.com ",
+            password: "secure-pass"
+        )
+        let signUpRequest = try SupabaseAuthClient.emailSignUpRequest(
+            configuration: configuration,
+            email: "haley@example.com",
+            password: "secure-pass"
+        )
+
+        XCTAssertEqual(signInRequest.url?.absoluteString, "https://lrrzzznsdgclfdmdrsxp.supabase.co/auth/v1/token?grant_type=password")
+        XCTAssertEqual(signUpRequest.url?.path, "/auth/v1/signup")
+        XCTAssertEqual(
+            URLComponents(url: try XCTUnwrap(signUpRequest.url), resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "redirect_to" })?.value,
+            "pantrycents://auth/confirm"
+        )
+        XCTAssertEqual(signInRequest.value(forHTTPHeaderField: "apikey"), "anon-public-key")
+        XCTAssertEqual(signInRequest.value(forHTTPHeaderField: "Authorization"), "Bearer anon-public-key")
+
+        let body = try XCTUnwrap(signInRequest.httpBody)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+        XCTAssertEqual(payload["email"], "haley@example.com")
+        XCTAssertEqual(payload["password"], "secure-pass")
+
+        let signUpBody = try XCTUnwrap(signUpRequest.httpBody)
+        let signUpPayload = try XCTUnwrap(JSONSerialization.jsonObject(with: signUpBody) as? [String: String])
+        XCTAssertEqual(signUpPayload["email"], "haley@example.com")
+        XCTAssertEqual(signUpPayload["password"], "secure-pass")
+        XCTAssertNil(signUpPayload["email_redirect_to"])
+    }
+
+    func testSupabaseConfirmationResendRequestUsesTheAppRedirect() throws {
+        let configuration = PantryAuthConfiguration(
+            supabaseURL: PantryAuthConfiguration.defaultSupabaseURL,
+            supabaseAnonKey: "anon-public-key",
+            appleRedirectURL: nil,
+            appleSignInEnabled: false,
+            googleIOSClientID: "",
+            googleReversedClientID: "",
+            googleSignInEnabled: false
+        )
+
+        let request = try SupabaseAuthClient.emailConfirmationResendRequest(
+            configuration: configuration,
+            email: "HALEY@example.com "
+        )
+
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.path, "/auth/v1/resend")
+        XCTAssertEqual(
+            URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "redirect_to" })?.value,
+            "pantrycents://auth/confirm"
+        )
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer anon-public-key")
+
+        let body = try XCTUnwrap(request.httpBody)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+        XCTAssertEqual(payload["type"], "signup")
+        XCTAssertEqual(payload["email"], "haley@example.com")
+        XCTAssertNil(payload["email_redirect_to"])
+    }
+
+    func testSupabasePasswordRecoveryRequestUsesNormalizedEmail() throws {
+        let configuration = PantryAuthConfiguration(
+            supabaseURL: PantryAuthConfiguration.defaultSupabaseURL,
+            supabaseAnonKey: "anon-public-key",
+            appleRedirectURL: nil,
+            appleSignInEnabled: false,
+            googleIOSClientID: "",
+            googleReversedClientID: "",
+            googleSignInEnabled: false
+        )
+
+        let request = try SupabaseAuthClient.passwordRecoveryRequest(
+            configuration: configuration,
+            email: "HALEY@example.com "
+        )
+
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.path, "/auth/v1/recover")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "apikey"), "anon-public-key")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer anon-public-key")
+
+        let body = try XCTUnwrap(request.httpBody)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+        XCTAssertEqual(payload, ["email": "haley@example.com"])
+    }
+
+    func testSupabasePasswordRecoveryCodeRequestUsesRecoveryOTP() throws {
+        let configuration = PantryAuthConfiguration(
+            supabaseURL: PantryAuthConfiguration.defaultSupabaseURL,
+            supabaseAnonKey: "anon-public-key",
+            appleRedirectURL: nil,
+            appleSignInEnabled: false,
+            googleIOSClientID: "",
+            googleReversedClientID: "",
+            googleSignInEnabled: false
+        )
+
+        let request = try SupabaseAuthClient.passwordRecoveryCodeRequest(
+            configuration: configuration,
+            email: "haley@example.com",
+            code: "12345678"
+        )
+
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.path, "/auth/v1/verify")
+
+        let body = try XCTUnwrap(request.httpBody)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+        XCTAssertEqual(payload["email"], "haley@example.com")
+        XCTAssertEqual(payload["token"], "12345678")
+        XCTAssertEqual(payload["type"], "recovery")
+
+        XCTAssertThrowsError(
+            try SupabaseAuthClient.passwordRecoveryCodeRequest(
+                configuration: configuration,
+                email: "haley@example.com",
+                code: "1234"
+            )
+        ) { error in
+            guard case SupabaseAuthClientError.invalidPasswordRecoveryCode = error else {
+                return XCTFail("Expected an invalid password recovery code error.")
+            }
+        }
+    }
+
+    func testSupabasePasswordUpdateUsesRecoverySessionToken() throws {
+        let configuration = PantryAuthConfiguration(
+            supabaseURL: PantryAuthConfiguration.defaultSupabaseURL,
+            supabaseAnonKey: "anon-public-key",
+            appleRedirectURL: nil,
+            appleSignInEnabled: false,
+            googleIOSClientID: "",
+            googleReversedClientID: "",
+            googleSignInEnabled: false
+        )
+        let recoverySession = AuthSession(
+            userID: "user-id",
+            email: "haley@example.com",
+            provider: .email,
+            accessToken: "recovery-access-token",
+            refreshToken: "recovery-refresh-token",
+            expiresAt: Date().addingTimeInterval(3_600)
+        )
+
+        let request = try SupabaseAuthClient.passwordUpdateRequest(
+            configuration: configuration,
+            recoverySession: recoverySession,
+            password: "new-password"
+        )
+
+        XCTAssertEqual(request.httpMethod, "PUT")
+        XCTAssertEqual(request.url?.path, "/auth/v1/user")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "apikey"), "anon-public-key")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer recovery-access-token")
+
+        let body = try XCTUnwrap(request.httpBody)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+        XCTAssertEqual(payload, ["password": "new-password"])
+    }
+
+    func testSupabaseConfirmationCodeRequestUsesSignupOTP() throws {
+        let configuration = PantryAuthConfiguration(
+            supabaseURL: PantryAuthConfiguration.defaultSupabaseURL,
+            supabaseAnonKey: "anon-public-key",
+            appleRedirectURL: nil,
+            appleSignInEnabled: false,
+            googleIOSClientID: "",
+            googleReversedClientID: "",
+            googleSignInEnabled: false
+        )
+
+        let request = try SupabaseAuthClient.emailConfirmationCodeRequest(
+            configuration: configuration,
+            email: "HALEY@example.com ",
+            code: "12345678"
+        )
+
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.path, "/auth/v1/verify")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer anon-public-key")
+
+        let body = try XCTUnwrap(request.httpBody)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+        XCTAssertEqual(payload["email"], "haley@example.com")
+        XCTAssertEqual(payload["token"], "12345678")
+        XCTAssertEqual(payload["type"], "signup")
+    }
+
+    func testSupabaseConfirmationCodeRequiresEightDigits() {
+        let configuration = PantryAuthConfiguration(
+            supabaseURL: PantryAuthConfiguration.defaultSupabaseURL,
+            supabaseAnonKey: "anon-public-key",
+            appleRedirectURL: nil,
+            appleSignInEnabled: false,
+            googleIOSClientID: "",
+            googleReversedClientID: "",
+            googleSignInEnabled: false
+        )
+
+        XCTAssertThrowsError(
+            try SupabaseAuthClient.emailConfirmationCodeRequest(
+                configuration: configuration,
+                email: "haley@example.com",
+                code: "1234567a"
+            )
+        )
+    }
+
+    func testSupabaseEmailSignUpResponseAcceptsConfirmationOnlyUserPayload() throws {
+        let data = Data(
+            """
+            {
+              "id": "user-1",
+              "email": "haley@example.com",
+              "email_confirmed_at": null
+            }
+            """.utf8
+        )
+
+        let response = try SupabaseAuthClient.emailSignUpResponse(from: data)
+
+        XCTAssertEqual(response.user.id, "user-1")
+        XCTAssertEqual(response.user.email, "haley@example.com")
+        XCTAssertNil(response.accessToken)
+        XCTAssertNil(response.refreshToken)
+    }
+
+    func testSupabaseConfirmationRedirectParsesImplicitSessionTokens() throws {
+        let url = try XCTUnwrap(URL(string: "pantrycents://auth/confirm#access_token=access-token&refresh_token=refresh-token&expires_in=3600"))
+
+        let tokens = try SupabaseAuthClient.emailConfirmationTokens(from: url)
+
+        XCTAssertEqual(tokens.accessToken, "access-token")
+        XCTAssertEqual(tokens.refreshToken, "refresh-token")
+        XCTAssertEqual(tokens.expiresIn, 3600)
+    }
+
+    func testSupabaseConfirmationRedirectRejectsUnexpectedDestination() {
+        XCTAssertThrowsError(
+            try SupabaseAuthClient.emailConfirmationTokens(
+                from: URL(string: "pantrycents://import?text=milk")!
+            )
+        )
+    }
+
+    func testAuthSessionExpirationUsesClockBuffer() {
+        let expired = AuthSession(
+            userID: "user-1",
+            email: "haley@example.com",
+            provider: .apple,
+            accessToken: "access",
+            refreshToken: "refresh",
+            expiresAt: Date().addingTimeInterval(30)
+        )
+        let fresh = AuthSession(
+            userID: "user-1",
+            email: nil,
+            provider: .google,
+            accessToken: "access",
+            refreshToken: "refresh",
+            expiresAt: Date().addingTimeInterval(3600)
+        )
+
+        XCTAssertTrue(expired.isExpired)
+        XCTAssertFalse(fresh.isExpired)
+        XCTAssertEqual(fresh.displayName, "Google")
+    }
+
+    func testUserScopedListCacheDoesNotCrossAccounts() {
+        let firstUserID = "test-user-\(UUID().uuidString)"
+        let secondUserID = "test-user-\(UUID().uuidString)"
+        defer {
+            PantryStorage.removeListEntries(forUserID: firstUserID)
+            PantryStorage.removeListEntries(forUserID: secondUserID)
+        }
+
+        PantryStorage.saveListEntries([GroceryListEntry(text: "milk")], forUserID: firstUserID)
+
+        XCTAssertEqual(PantryStorage.loadListEntries(forUserID: firstUserID).map(\.text), ["milk"])
+        XCTAssertTrue(PantryStorage.loadListEntries(forUserID: secondUserID).isEmpty)
+    }
+
+    func testSupabaseGroceryListFetchRequestUsesUserSessionToken() throws {
+        let configuration = PantryAuthConfiguration(
+            supabaseURL: PantryAuthConfiguration.defaultSupabaseURL,
+            supabaseAnonKey: "public-client-key",
+            appleRedirectURL: nil,
+            appleSignInEnabled: false,
+            googleIOSClientID: "",
+            googleReversedClientID: "",
+            googleSignInEnabled: false
+        )
+        let authSession = testAuthSession()
+
+        let request = try SupabaseGroceryListClient.activeListsRequest(
+            configuration: configuration,
+            authSession: authSession
+        )
+
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertTrue(request.url?.absoluteString.contains("/rest/v1/grocery_lists?") ?? false)
+        XCTAssertTrue(request.url?.absoluteString.contains("owner_id=eq.user-1") ?? false)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "apikey"), "public-client-key")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer user-access-token")
+    }
+
+    func testSupabaseGroceryListReplacementPayloadPreservesChecklistState() throws {
+        let listID = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
+        let firstID = UUID(uuidString: "22222222-2222-2222-2222-222222222222")!
+        let secondID = UUID(uuidString: "33333333-3333-3333-3333-333333333333")!
+        let configuration = PantryAuthConfiguration(
+            supabaseURL: PantryAuthConfiguration.defaultSupabaseURL,
+            supabaseAnonKey: "public-client-key",
+            appleRedirectURL: nil,
+            appleSignInEnabled: false,
+            googleIOSClientID: "",
+            googleReversedClientID: "",
+            googleSignInEnabled: false
+        )
+
+        let request = try SupabaseGroceryListClient.replaceItemsRequest(
+            configuration: configuration,
+            authSession: testAuthSession(),
+            listID: listID,
+            entries: [
+                GroceryListEntry(id: firstID, text: "milk", isChecked: false),
+                GroceryListEntry(id: secondID, text: "eggs", isChecked: true),
+            ]
+        )
+
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertTrue(request.url?.absoluteString.contains("/rest/v1/rpc/replace_grocery_list_items") ?? false)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Prefer"), "return=minimal")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer user-access-token")
+
+        let body = try XCTUnwrap(request.httpBody)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let items = try XCTUnwrap(payload["p_items"] as? [[String: Any]])
+        XCTAssertEqual(payload["p_grocery_list_id"] as? String, listID.uuidString)
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items[0]["item_text"] as? String, "milk")
+        XCTAssertEqual(items[0]["checked"] as? Bool, false)
+        XCTAssertEqual(items[0]["sort_order"] as? Int, 0)
+        XCTAssertEqual(items[1]["item_text"] as? String, "eggs")
+        XCTAssertEqual(items[1]["checked"] as? Bool, true)
+        XCTAssertEqual(items[1]["sort_order"] as? Int, 1)
+    }
+
+    func testSupabaseGroceryListReplacementSupportsEmptyList() throws {
+        let configuration = PantryAuthConfiguration(
+            supabaseURL: PantryAuthConfiguration.defaultSupabaseURL,
+            supabaseAnonKey: "public-client-key",
+            appleRedirectURL: nil,
+            appleSignInEnabled: false,
+            googleIOSClientID: "",
+            googleReversedClientID: "",
+            googleSignInEnabled: false
+        )
+
+        let request = try SupabaseGroceryListClient.replaceItemsRequest(
+            configuration: configuration,
+            authSession: testAuthSession(),
+            listID: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!,
+            entries: []
+        )
+
+        let body = try XCTUnwrap(request.httpBody)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual((payload["p_items"] as? [[String: Any]])?.count, 0)
+    }
+
+    func testSupabaseGroceryListRequestRejectsExpiredSession() {
+        let configuration = PantryAuthConfiguration(
+            supabaseURL: PantryAuthConfiguration.defaultSupabaseURL,
+            supabaseAnonKey: "public-client-key",
+            appleRedirectURL: nil,
+            appleSignInEnabled: false,
+            googleIOSClientID: "",
+            googleReversedClientID: "",
+            googleSignInEnabled: false
+        )
+        let expired = AuthSession(
+            userID: "user-1",
+            email: nil,
+            provider: .apple,
+            accessToken: "user-access-token",
+            refreshToken: "refresh-token",
+            expiresAt: Date().addingTimeInterval(10)
+        )
+
+        XCTAssertThrowsError(
+            try SupabaseGroceryListClient.activeListsRequest(
+                configuration: configuration,
+                authSession: expired
+            )
+        )
+    }
+}
+
+private func offer(
+    store: String,
+    product: String,
+    aliases: [String],
+    sizeQuantity: Double = 1,
+    sizeUnit: String = "item",
+    price: Double,
+    zip: String = ""
+) -> CatalogOffer {
+    CatalogOffer(
+        store: store,
+        product: product,
+        category: "Test",
+        aliases: aliases,
+        sizeQuantity: sizeQuantity,
+        sizeUnit: sizeUnit,
+        packageDescription: "Test package",
+        price: price,
+        servings: 0,
+        url: "",
+        affiliateURL: "",
+        storeProductID: "",
+        provider: "",
+        lastUpdated: "",
+        zip: zip,
+        notes: ""
+    )
+}
+
+private func testAuthSession() -> AuthSession {
+    AuthSession(
+        userID: "user-1",
+        email: "haley@example.com",
+        provider: .apple,
+        accessToken: "user-access-token",
+        refreshToken: "refresh-token",
+        expiresAt: Date().addingTimeInterval(3600)
+    )
+}

@@ -10,64 +10,45 @@
 </head>
 <body class="plain-page">
   <header class="site-nav plain">
-    <a class="brand" href="./" aria-label="PantryCents home">
-      <span class="brand-mark">P</span>
-      <span>PantryCents</span>
-    </a>
-    <nav aria-label="Primary">
-      <a href="./#features">Features</a>
-      <a href="recommendations.html">Starter Picks</a>
-      <a href="./#pricing-data">Pricing Data</a>
-      <a href="privacy.html">Privacy</a>
-    </nav>
+    <a class="brand" href="./" aria-label="PantryCents home"><span class="brand-mark">P</span><span>PantryCents</span></a>
+    <nav aria-label="Primary"><a href="./">Home</a><a href="about.html">About</a><a href="recommendations.html">Starter Picks</a><a href="support.html">Support</a></nav>
   </header>
 
   <main class="document">
     <p class="eyebrow">Edge Business Ventures LLC</p>
     <h1>Privacy Policy</h1>
-    <p class="updated">Last updated: June 21, 2026</p>
+    <p class="updated">Starter policy last updated August 26, 2026</p>
+    <p class="draft-notice"><strong>Draft for legal review:</strong> This starter policy describes the current product design. It must be reviewed and finalized before public release.</p>
 
     <section>
       <h2>Overview</h2>
-      <p>PantryCents is a grocery planning project. The public GitHub Pages site provides information about the project. The local prototype reads grocery list data from files controlled by the user.</p>
+      <p>PantryCents is a grocery planning service developed by Edge Business Ventures LLC. This policy explains the information the app uses, why it is used, and the choices available to account holders.</p>
     </section>
-
     <section>
-      <h2>Information We Collect</h2>
-      <p>This public website does not include account creation, analytics scripts, contact forms, or advertising trackers. GitHub may process standard server logs when it hosts GitHub Pages.</p>
+      <h2>Information We Use</h2>
+      <ul>
+        <li><strong>Account information:</strong> email address, authentication provider, and service identifiers needed to create and secure an account.</li>
+        <li><strong>Grocery list information:</strong> item names, completion status, and list order that a user chooses to save.</li>
+        <li><strong>Shopping preferences:</strong> selected stores and shopping ZIP code used to request locally relevant results.</li>
+        <li><strong>Product requests:</strong> search terms and provider responses needed to find products, estimate prices, and diagnose integration errors.</li>
+      </ul>
     </section>
-
+    <section><h2>How We Use Information</h2><p>We use information to authenticate users, synchronize grocery lists, search approved grocery data providers, calculate comparisons, maintain security, and troubleshoot the service. PantryCents does not sell personal information.</p></section>
+    <section><h2>Service Providers</h2><p>Supabase supports authentication and cloud list storage. Google may process information when Google Sign-In is used. Grocery retailers and approved product data providers receive the search details needed to return product results. Each provider processes information under its own terms and privacy policy.</p></section>
+    <section><h2>Affiliate and Retailer Links</h2><p>As an Amazon Associate, Edge Business Ventures LLC may earn from qualifying purchases when Amazon affiliate links are present. Opening an external retailer link takes a user to that retailer, where its privacy and account policies apply. PantryCents does not request or store retailer account passwords.</p></section>
     <section>
-      <h2>Local Prototype Data</h2>
-      <p>The prototype can read grocery list text and catalog data from files configured by the user. Those files remain under the user's control unless the user chooses to sync, host, or share them through another service such as OneDrive or a private server.</p>
+      <h2>Storage, Security, and Retention</h2>
+      <p>Cloud grocery lists use account-based access controls, including database row-level security. Production traffic should use encrypted HTTPS connections, and private provider credentials remain on the server. No system can guarantee absolute security.</p>
+      <p>Information is kept while needed to provide the service, comply with law, resolve disputes, and protect the service. A self-service account deletion and export flow is planned before public launch. During development, deletion requests can be made through the contact method below.</p>
     </section>
-
-    <section>
-      <h2>Amazon and Affiliate Links</h2>
-      <p>Edge Business Ventures LLC may participate in the Amazon Associates Program. As an Amazon Associate, Edge Business Ventures LLC may earn from qualifying purchases when Amazon affiliate links are present. Amazon links may direct visitors to Amazon, where Amazon's own privacy and account policies apply.</p>
-    </section>
-
-    <section>
-      <h2>Credentials</h2>
-      <p>The app should use approved API or provider credentials for integrations. It should not collect or store a visitor's Amazon shopping account password.</p>
-    </section>
-
-    <section>
-      <h2>Contact</h2>
-      <p>For project questions, contact Edge Business Ventures LLC through the public GitHub profile.</p>
-    </section>
+    <section><h2>Your Choices</h2><p>Users can edit or clear a grocery list, change shopping preferences, sign out, and choose whether to open retailer links. Users may request access, correction, export, or deletion of account data, subject to applicable law.</p></section>
+    <section><h2>Children</h2><p>PantryCents is not directed to children under 13, and we do not knowingly collect personal information from children under 13.</p></section>
+    <section><h2>Changes and Contact</h2><p>Material updates will receive a new date. Until a branded support address is published, privacy and deletion questions may be sent through the <a href="https://github.com/BudgetPilotLLC" rel="noreferrer">project GitHub profile</a>. Do not include passwords, verification codes, API keys, or private grocery details in a public report.</p></section>
   </main>
 
   <footer>
-    <div>
-      <strong>PantryCents</strong>
-      <p>Household grocery planning, basket comparison, and price-per-serving estimates.</p>
-    </div>
-    <div class="footer-links">
-      <a href="./">Home</a>
-      <a href="recommendations.html">Starter Picks</a>
-      <a href="https://github.com/BudgetPilotLLC" rel="noreferrer">GitHub</a>
-    </div>
+    <div><strong>PantryCents</strong><p>Household grocery planning, basket comparison, and price-per-serving estimates.</p></div>
+    <div class="footer-links"><a href="about.html">About</a><a href="privacy.html">Privacy</a><a href="support.html">Support</a><a href="terms.html">Terms</a></div>
   </footer>
 </body>
 </html>
