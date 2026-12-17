@@ -451,6 +451,12 @@ private struct EmailPasswordSignInView: View {
                     )
                 }
 
+                if mode == .createAccount {
+                    Text("By creating an account, you agree to the Terms. Review Privacy below to learn how we sync lists and request prices.")
+                        .font(.footnote)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 Button {
                     Task {
                         switch mode {
@@ -1402,20 +1408,6 @@ private struct AppInformationView: View {
                     }
                 }
 
-                if let draftNotice = page.draftNotice {
-                    Label(draftNotice, systemImage: "doc.badge.clock")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(Color.orange.opacity(0.3), lineWidth: 1)
-                        }
-                }
-
                 ForEach(page.sections) { section in
                     VStack(alignment: .leading, spacing: 7) {
                         Text(section.title)
@@ -1427,10 +1419,7 @@ private struct AppInformationView: View {
                     }
                 }
 
-                Link(destination: URL(string: "https://github.com/BudgetPilotLLC")!) {
-                    Label("BudgetPilotLLC on GitHub", systemImage: "arrow.up.right.square")
-                        .font(.subheadline.weight(.semibold))
-                }
+                Link("Email PantryCents support", destination: URL(string: "mailto:support@edgebusinessventures.com")!)
             }
             .frame(maxWidth: 720, alignment: .leading)
             .padding()
@@ -1489,28 +1478,17 @@ private enum AppInformationPage: String, CaseIterable, Identifiable {
         case .about:
             "PantryCents is a grocery planning app for private shopping lists, product comparison, and clearer store-by-store decisions."
         case .privacy:
-            "This starter policy explains the information PantryCents uses and the choices available to account holders."
+            "This policy explains the information PantryCents uses and the choices available to account holders."
         case .support:
             "These steps cover the most common account, list sync, and product search questions during development."
         case .terms:
-            "These starter terms outline the expected rules for using PantryCents."
+            "These terms apply to the PantryCents beta."
         }
     }
 
     var updated: String? {
         switch self {
-        case .privacy: "Starter policy last updated August 26, 2026"
-        case .terms: "Working draft last updated August 26, 2026"
-        default: nil
-        }
-    }
-
-    var draftNotice: String? {
-        switch self {
-        case .privacy:
-            "Draft for legal review. This policy describes the current product design and must be finalized before public release."
-        case .terms:
-            "Draft for legal review. These are not final attorney-approved terms. Effective date, governing law, dispute terms, and regional provisions still need review."
+        case .privacy, .terms: "Effective December 17, 2026"
         default: nil
         }
     }
@@ -1525,33 +1503,32 @@ private enum AppInformationPage: String, CaseIterable, Identifiable {
             ]
         case .privacy:
             [
-                .init(title: "Information We Use", body: "PantryCents uses account information such as email and authentication identifiers; grocery item names, checked status, and list order; selected stores and shopping ZIP; and product search details needed to return results."),
-                .init(title: "How We Use It", body: "Information is used to authenticate users, synchronize private lists, search approved grocery providers, calculate comparisons, protect the service, and troubleshoot errors. PantryCents does not sell personal information."),
-                .init(title: "Service Providers", body: "Supabase supports authentication and cloud list storage. Google may process information when Google Sign-In is used. Retailers and approved product data providers receive the search details needed to return results under their own policies."),
-                .init(title: "Affiliate Links", body: "As an Amazon Associate, Edge Business Ventures LLC may earn from qualifying purchases when affiliate links are present. External retailer policies apply after a link is opened. PantryCents does not request or store retailer account passwords."),
-                .init(title: "Security and Retention", body: "Cloud lists use account-based database access controls. Private provider credentials remain on the server, and production traffic should use HTTPS. Information is retained while needed to provide and protect the service or comply with law."),
-                .init(title: "Your Choices", body: "You can edit or clear your list, change shopping preferences, sign out, or request access, correction or export. In Settings, open Account to change your password or permanently delete your account and the lists you own."),
-                .init(title: "Children", body: "PantryCents is not directed to children under 13, and we do not knowingly collect personal information from children under 13."),
-                .init(title: "Contact", body: "Until a branded support address is published, use the BudgetPilotLLC GitHub profile. Never post passwords, verification codes, API keys, access tokens, or private grocery details publicly.")
+                .init(title: "Your account and list", body: "Edge Business Ventures LLC operates PantryCents. When you register or sign in, Supabase processes your email, password or verification code and account ID to authenticate you and recover access. We use your account ID to sync list text, item order, checked status and update times between devices. Keep sensitive details out of grocery entries."),
+                .init(title: "Local storage and live prices", body: "The app keeps list data, session information and shopping preferences on your device. When you use live pricing, Supabase processes grocery searches, your shopping ZIP and store selection. We send the ZIP to Kroger to locate a store and product terms and a store identifier to find offers. We do not send your account email to Kroger for these searches. Supabase can also process basket items and offers to calculate totals."),
+                .init(title: "Your choices", body: "Choose Demo in Settings to use sample prices. This stops new live price searches but does not turn off account sync. You can change your ZIP, edit your list, sign out and choose whether to share a list or follow a store link. Anyone you share a list with may keep a copy."),
+                .init(title: "Security and diagnostics", body: "We use HTTPS and account access controls to protect cloud lists. Supabase may log IP addresses, request URLs including search terms and ZIP codes, timestamps and errors for security and troubleshooting. GitHub Pages logs visitor IP addresses for site security. Apple handles TestFlight distribution and may share tester details, usage, crashes and feedback you submit, including screenshots, with us to improve the beta."),
+                .init(title: "Service providers and links", body: "We use providers to run and protect the service and expect them to safeguard the data they handle for us. We do not sell personal information or use it for cross-app advertising. Retailers apply their own privacy policies when you open links. Affiliate links may identify the referral and earn us a commission. We do not ask for retailer passwords."),
+                .init(title: "Retention and deletion", body: "We keep your account while active and your synced list until you change it or delete the account. In Settings, under Account, choose Delete account and confirm to permanently delete your account and owned cloud lists. Signing out or removing the app alone leaves cloud data intact. Remove local copies on other devices separately. Logs and backups may persist until they rotate. We retain support records as needed to resolve requests, protect the service or meet legal obligations."),
+                .init(title: "Children and changes", body: "PantryCents is intended for people aged 13 and older. If you believe a child under 13 supplied personal information, contact us so we can investigate and remove it. We post updates here with a new date and will give notice of material changes before they take effect."),
+                .init(title: "Privacy requests", body: "For access, correction, portability, withdrawal of consent or deletion help, email support@edgebusinessventures.com. We may verify your identity first. Never include passwords, codes or private lists.")
             ]
         case .support:
             [
                 .init(title: "Account Codes", body: "Use the newest 8-digit code sent to your email. Check spam and grouped email threads before requesting a fresh code. Older codes stop working after a newer one is issued."),
                 .init(title: "List Is Not Syncing", body: "Confirm both devices use the same PantryCents account. Check the sync status, keep the app online long enough to save, and use the cloud load control in Settings to fetch the current copy."),
                 .init(title: "Product or Price Is Missing", body: "Add a shopping ZIP and select the stores to compare. Results depend on provider access, location coverage, inventory, and service availability. Missing results do not prove the product is unavailable in the store."),
-                .init(title: "Report a Problem", body: "Use the BudgetPilotLLC GitHub profile for the current contact route. Include device type, the action attempted, and exact error text. Never send a password, verification code, API key, or access token.")
+                .init(title: "Report a Problem", body: "For help with PantryCents, email support@edgebusinessventures.com. Include device type, the action attempted, and exact error text. Never send a password, verification code, API key, or access token.")
             ]
         case .terms:
             [
-                .init(title: "1. The Service", body: "PantryCents is a grocery planning service developed by Edge Business Ventures LLC. It helps users maintain grocery lists and compare information supplied by PantryCents, retailers, and third-party data providers."),
-                .init(title: "2. Accounts", body: "Users are responsible for accurate account information and for protecting access to their email and devices. Users may not access another person's account or bypass account security."),
-                .init(title: "3. Product Information", body: "Prices, matches, package sizes, serving estimates, inventory, promotions, taxes, fees, and availability may be delayed, incomplete, or inaccurate. Confirm important details with the retailer. PantryCents does not guarantee savings or availability."),
-                .init(title: "4. Third Parties", body: "PantryCents is not a store, seller, delivery service, nutrition provider, or checkout provider. External services are governed by their own terms. Edge Business Ventures LLC is not responsible for third-party products, transactions, or fulfillment."),
-                .init(title: "5. Affiliate Disclosure", body: "Some links may be affiliate links. As an Amazon Associate, Edge Business Ventures LLC may earn from qualifying purchases."),
-                .init(title: "6. Acceptable Use", body: "Users may not interfere with the service, bypass security, scrape restricted provider data, upload unlawful content, impersonate others, or violate law or third-party rights."),
-                .init(title: "7. Ownership", body: "PantryCents software, branding, and original content belong to Edge Business Ventures LLC or its licensors. Users retain rights in the grocery list content they provide."),
-                .init(title: "8. Availability", body: "The development-preview service may change, pause, or end. Access may be restricted to protect users, comply with law, address misuse, or maintain the service."),
-                .init(title: "9. Legal Review Needed", body: "Final warranty disclaimers, liability limits, indemnity language, governing law, dispute terms, account deletion procedures, and legally required exceptions must be supplied or approved by counsel before these terms become effective.")
+                .init(title: "Using PantryCents", body: "These terms govern your use of the PantryCents beta provided by Edge Business Ventures LLC. By creating an account, you agree to them. You must be at least 13 and have permission from a parent or guardian if you are below the age of majority. If you disagree, do not use the service."),
+                .init(title: "Accounts and conduct", body: "Use an email you control and protect your device and codes. Report suspected unauthorized use promptly. Do not access another person's account, bypass limits, interfere with systems, submit unlawful material or extract restricted retailer data."),
+                .init(title: "Price estimates", body: "PantryCents helps plan grocery purchases. Demo uses fictional examples. Live results cover supported stores only. A partial subtotal excludes unmatched items. Product matches, sizes, availability, loyalty offers and prices can change or be incorrect. Estimates may exclude tax, travel, fees and substitutions. Verify the product, allergens and checkout price with the retailer. We cannot guarantee savings."),
+                .init(title: "Retailers and commissions", body: "Retailers handle purchases, fulfillment, returns and refunds under their own terms. We may earn a commission from qualifying links. As an Amazon Associate, Edge Business Ventures LLC earns from qualifying purchases."),
+                .init(title: "Your content and our software", body: "You keep your rights to your lists and allow us to store, sync and process them to provide the features you use. Only submit content you have permission to use. Edge Business Ventures LLC and its licensors own the app and original materials. You may use the service for personal grocery planning subject to these terms and applicable Apple terms."),
+                .init(title: "Beta availability and ending use", body: "Features may change or stop working, and beta data may be lost. Keep a separate copy of important lists. We may restrict access to address abuse, security risks or legal obligations. You can stop using the service at any time. To remove your cloud account and owned lists, confirm Delete account under Settings, Account. See the Privacy Policy for retention details."),
+                .init(title: "Warranties and rights", body: "We provide the beta as available without promising uninterrupted operation, accuracy or fitness for a particular purpose. To the extent permitted by law, we disclaim implied warranties and exclude liability for indirect or consequential losses. These terms preserve all consumer rights, remedies and liabilities that applicable law does not allow us to exclude."),
+                .init(title: "Changes and questions", body: "We will post updated terms with a new date and give notice of material changes before they apply. If you disagree, stop using the service. For questions or to resolve an issue, email support@edgebusinessventures.com.")
             ]
         }
     }

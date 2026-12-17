@@ -485,3 +485,5 @@ tbody tr:last-child td { border-bottom: 0; }
   .panel { padding: 14px; }
   .checklist-row { grid-template-columns: 36px minmax(0, 1fr) auto; padding: 6px 4px; }
 }
+
+a[href^="mailto:"] { overflow-wrap: anywhere; }

@@ -104,3 +104,5 @@ h1 { margin: 0; font-size: clamp(2.25rem, 6vw, 4.3rem); line-height: 1; }
   .info-document { padding: 38px 0 50px; }
   .info-footer { align-items: flex-start; flex-direction: column; }
 }
+
+a[href^="mailto:"] { overflow-wrap: anywhere; }

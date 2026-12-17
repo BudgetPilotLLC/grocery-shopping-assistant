@@ -491,3 +491,5 @@ footer p {
     flex-direction: column;
   }
 }
+
+a[href^="mailto:"] { overflow-wrap: anywhere; }
