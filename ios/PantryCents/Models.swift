@@ -233,6 +233,11 @@ struct StorePlanItem: Identifiable, Equatable {
 }
 
 struct BasketAnalysis: Equatable {
+    var cloudCompared = false
+    var splitSavings: Double? {
+        guard let cheapestSingleStore, itemCount > 0, matchedCount == itemCount else { return nil }
+        return max(0, (cheapestSingleStore.total * 100).rounded() - (splitTotal * 100).rounded()) / 100
+    }
     let items: [ItemAnalysis]
     let missing: [ItemAnalysis]
     let splitTotal: Double

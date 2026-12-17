@@ -21,6 +21,44 @@ final class PantryViewModel {
     var selectedStores: Set<String>
     var catalog: [CatalogOffer]
     var analysis: BasketAnalysis
+    private(set) var comparingBasket = false
+    private(set) var comparisonMessage: String?
+
+    @MainActor
+    func compareBasket(session: AuthSession?, configuration: PantryAuthConfiguration) async {
+        guard !comparingBasket else { return }
+        guard let session, !session.isExpired, session.userID == activeUserID,
+              let base = configuration.supabaseURL else {
+            comparisonMessage = "Sign in again to compare."
+            return
+        }
+        let snapshot = analysis
+        let demo = isDemoPricing
+        comparingBasket = true
+        comparisonMessage = nil
+        defer { comparingBasket = false }
+        do {
+            var request = URLRequest(url: base.appendingPathComponent("functions/v1/basket-compare"))
+            request.timeoutInterval = 15
+            request.httpMethod = "POST"
+            request.setValue("Bearer " + session.accessToken, forHTTPHeaderField: "Authorization")
+            request.setValue(configuration.supabaseAnonKey, forHTTPHeaderField: "apikey")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try snapshot.comparisonBody(demo: demo)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard session.userID == activeUserID, snapshot == analysis, !Task.isCancelled else { return }
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                comparisonMessage = "Couldn’t compare this basket. Current totals are unchanged."
+                return
+            }
+            analysis = try snapshot.applyingComparison(data, demo: demo)
+            lastAnalyzedAt = .now
+        } catch {
+            if snapshot == analysis, session.userID == activeUserID {
+                comparisonMessage = "Comparison unavailable. Current totals are unchanged."
+            }
+        }
+    }
     var backendConfiguration: PantryBackendConfiguration {
         didSet {
             guard backendConfiguration != oldValue else { return }
@@ -95,6 +133,7 @@ final class PantryViewModel {
     var isDemoPricing: Bool { backendConfiguration.mode == .thisDevice }
 
     func analyze() {
+        comparisonMessage = nil
         let stores = selectedStoreList.isEmpty ? availableStores : selectedStoreList
         analysis = PricingEngine.analyze(
             text: listEntries.activeNoteText,

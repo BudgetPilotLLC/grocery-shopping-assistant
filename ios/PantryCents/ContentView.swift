@@ -51,7 +51,7 @@ struct ContentView: View {
             .tag(PantryTab.list)
 
             NavigationStack {
-                CompareView(model: model)
+                CompareView(model: model, account: account)
             }
             .tabItem {
                 Label("Compare", systemImage: "cart")
@@ -1089,11 +1089,24 @@ private struct EmptyChecklistView: View {
 
 private struct CompareView: View {
     @Bindable var model: PantryViewModel
+    let account: AccountViewModel
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
                 LivePricePanel(model: model)
+                Button(model.comparingBasket ? "Comparing…" : "Compare with Supabase") {
+                    Task {
+                        await model.compareBasket(session: account.activeSession, configuration: account.configuration)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.comparingBasket || model.isRefreshingLivePrices || model.analysis.matchedCount == 0)
+                if let message = model.comparisonMessage {
+                    Text(message).font(.footnote)
+                } else if model.analysis.cloudCompared {
+                    Text("Compared in Supabase using loaded prices. Travel and taxes excluded.").font(.footnote)
+                }
                 SummaryStrip(analysis: model.analysis, demo: model.isDemoPricing)
 
                 VStack(alignment: .leading, spacing: 12) {
@@ -1743,6 +1756,12 @@ private struct SummaryStrip: View {
                 title: "Avg Serving",
                 value: analysis.averagePricePerServing?.formattedCurrency ?? "n/a"
             )
+        }
+        if let savings = analysis.splitSavings {
+            Text(savings > 0 ? "Save \(savings.formattedCurrency) by splitting the basket" : "One store matches the split price")
+                .font(.subheadline.weight(.semibold))
+        } else if analysis.itemCount > 0 {
+            Text("Savings need a complete single-store price.").font(.footnote)
         }
     }
 }

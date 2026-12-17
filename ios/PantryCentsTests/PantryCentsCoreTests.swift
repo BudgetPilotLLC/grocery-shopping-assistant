@@ -1,6 +1,17 @@
 import XCTest
 
 final class PantryCentsCoreTests: XCTestCase {
+    func testHostedBasketUsesOfferIndicesAndRejectsStaleTotals() throws {
+        let prices = [offer(store: "Aldi", product: "Milk", aliases: ["milk"], price: 3, zip: "32801")]
+        let basket = PricingEngine.analyze(text: "milk", catalog: prices, stores: ["Aldi"], zip: "32801")
+        let request = try basket.comparisonBody(demo: false)
+        XCTAssertFalse(String(decoding: request, as: UTF8.self).lowercased().contains("milk"))
+        let response = #"{"demo":false,"results":[[{"candidate":0,"count":1,"cents":300}]],"matchedCount":1,"splitCents":300,"cheapest":{"store":"Aldi","cents":300},"savingsCents":0}"#
+        let compared = try basket.applyingComparison(Data(response.utf8), demo: false)
+        XCTAssertTrue(compared.cloudCompared)
+        XCTAssertEqual(compared.splitSavings, 0)
+        XCTAssertThrowsError(try basket.applyingComparison(Data(response.replacingOccurrences(of: "300", with: "100").utf8), demo: false))
+    }
     func testRecoveryRoutingAndDeletionScope() throws {
         XCTAssertTrue(SupabaseAuthClient.isRecoveryLink(URL(string: "pantrycents://auth/confirm#type=recovery")!))
         XCTAssertFalse(SupabaseAuthClient.isRecoveryLink(URL(string: "pantrycents://auth/confirm#type=signup")!))

@@ -285,7 +285,7 @@ enum PricingEngine {
         return nil
     }
 
-    private static func buildStoreTotals(itemResults: [ItemAnalysis], stores: [String]) -> [StorePlan] {
+    static func buildStoreTotals(itemResults: [ItemAnalysis], stores: [String]) -> [StorePlan] {
         stores.map { store in
             var total = 0.0
             var items: [StorePlanItem] = []
@@ -382,6 +382,70 @@ enum PricingEngine {
         guard !trimmedRequest.isEmpty else { return true }
         let trimmedOffer = offerZip.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmedOffer.isEmpty || trimmedOffer.lowercased() == "sample" || trimmedOffer == trimmedRequest
+    }
+}
+
+extension BasketAnalysis {
+    // Send only numeric pricing inputs and store identifiers. Names and links stay on device.
+    func comparisonBody(demo: Bool) throws -> Data {
+        let lines: [[String: Any]] = items.map { row in
+            let candidates: [[String: Any]] = row.offers.map { match in
+                let offer = match.offer
+                return ["store": offer.store, "price": offer.price, "sample": offer.isSample,
+                        "zip": offer.zip, "sizeQuantity": offer.sizeQuantity,
+                        "sizeUnit": offer.sizeUnit, "servings": offer.servings]
+            }
+            var line: [String: Any] = ["unit": row.item.unit, "quantity": row.item.quantity, "offers": candidates]
+            line["servingsRequested"] = row.item.servingsRequested
+            return line
+        }
+        return try JSONSerialization.data(withJSONObject: [
+            "stores": stores, "demo": demo, "lines": lines,
+            "zip": demo ? "" : zip.trimmingCharacters(in: .whitespacesAndNewlines)
+        ])
+    }
+
+    func applyingComparison(_ data: Data, demo: Bool) throws -> BasketAnalysis {
+        struct Result: Decodable {
+            struct Match: Decodable { let candidate, count, cents: Int }
+            struct Plan: Decodable { let store: String; let cents: Int }
+            let results: [[Match]]
+            let demo: Bool
+            let splitCents, matchedCount: Int
+            let cheapest: Plan?
+            let savingsCents: Int?
+        }
+        let result = try JSONDecoder().decode(Result.self, from: data)
+        let invalid = URLError(.cannotParseResponse)
+        guard result.demo == demo, result.results.count == items.count else { throw invalid }
+        let rows = try items.enumerated().map { i, row in
+            let matches = try result.results[i].map { entry in
+                guard row.offers.indices.contains(entry.candidate), (1...100000).contains(entry.count),
+                      entry.cents > 0 else { throw invalid }
+                let original = row.offers[entry.candidate]
+                guard original.offer.isSample == demo,
+                      (original.offer.price * 100).rounded() * Double(entry.count) == Double(entry.cents)
+                else { throw invalid }
+                return MatchedOffer(offer: original.offer, score: original.score, packageCount: entry.count,
+                    totalPrice: Double(entry.cents) / 100, purchaseLink: original.purchaseLink)
+            }
+            return ItemAnalysis(item: row.item, bestOffer: matches.first, offers: matches)
+        }
+        let plans = PricingEngine.buildStoreTotals(itemResults: rows, stores: stores)
+        let best = plans.first { $0.missing.isEmpty }
+        let missing = rows.filter { $0.bestOffer == nil }
+        let serving = rows.compactMap { $0.bestOffer?.pricePerServing }
+        let split = rows.reduce(0.0) { $0 + ($1.bestOffer?.totalPrice ?? 0) }
+        guard best?.store == result.cheapest?.store,
+              best.map({ ($0.total * 100).rounded() }) == result.cheapest.map({ Double($0.cents) }),
+              (split * 100).rounded() == Double(result.splitCents),
+              result.matchedCount == rows.count - missing.count,
+              best.map({ (($0.total - split) * 100).rounded() }) == result.savingsCents.map({ Double($0) })
+        else { throw invalid }
+        return BasketAnalysis(cloudCompared: true, items: rows, missing: missing,
+            splitTotal: Double(result.splitCents) / 100, matchedCount: result.matchedCount,
+            itemCount: rows.count, averagePricePerServing: serving.isEmpty ? nil : serving.reduce(0, +) / Double(serving.count),
+            storeTotals: plans, cheapestSingleStore: best, stores: stores, zip: zip)
     }
 }
 
