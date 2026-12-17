@@ -244,7 +244,14 @@ enum PricingEngine {
     static func packageSize(_ description: String) -> (Double, String) {
         let text = description.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         let unknown = (1.0, "unknown")
-        let pattern = #"^(?:(\d+)\s*(?:x|×|ct\s*/|pk\s*/)\s*)?(\d+(?:\.\d+)?)(?:/(\d+))?\s*([a-z_ ]+)$"#
+        // Kroger lists carton count and net weight side by side. A slash
+        // does not mean that each egg weighs the full carton weight.
+        if let count = text.range(of: #"^\d+\s*(?:ct|count)\s*/\s*\d"#, options: .regularExpression),
+           let amount = Double(text[count].prefix(while: { $0.isNumber })),
+           (1...100000).contains(amount) {
+            return (amount, "ct")
+        }
+        let pattern = #"^(?:(\d+)\s*(?:x|×|pk\s*/)\s*)?(\d+(?:\.\d+)?)(?:/(\d+))?\s*([a-z_ ]+)$"#
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return unknown }
         func field(_ i: Int) -> String {

@@ -1,6 +1,14 @@
 import XCTest
 
 final class PantryCentsCoreTests: XCTestCase {
+    func testCartonCountAndNetWeightAreNotMultipliers() {
+        for description in ["12 ct / 24 oz", "12 CT/24 OZ", "12 count / 24 ounces"] {
+            let size = PricingEngine.packageSize(description)
+            XCTAssertEqual(size.0, 12)
+            XCTAssertEqual(size.1, "ct")
+        }
+        XCTAssertEqual(PricingEngine.packageSize("6 x 12 fl oz").0, 72)
+    }
     func testHostedSearchAndPackageSizes() throws {
         let config = PantryBackendConfiguration(mode: .supabase, baseURL: "https://example.org", token: "private", signInProvider: .none)
         var auth = PantryAuthConfiguration.fromBundle()

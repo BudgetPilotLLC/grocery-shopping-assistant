@@ -20,6 +20,7 @@ enum BackendClientError: LocalizedError {
 struct BackendClient {
     let configuration: PantryBackendConfiguration
     var userAccessToken = ""
+    var auth: PantryAuthConfiguration = .fromBundle()
     var session: URLSession = .shared
 
     func fetchLatestList() async throws -> String {
@@ -65,7 +66,8 @@ struct BackendClient {
             query: query,
             stores: stores,
             zip: zip,
-            limit: limit
+            limit: limit,
+            auth: auth
         )
         let (data, response) = try await session.data(for: request)
         try validate(response: response, data: data)
