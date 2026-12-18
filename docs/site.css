@@ -493,3 +493,16 @@ footer p {
 }
 
 a[href^="mailto:"] { overflow-wrap: anywhere; }
+
+.savings h1 { line-height: 1.04; }
+.savings section { max-width: 70ch; }
+.savings .trip { scroll-margin-top: 150px; max-width: none; background: var(--green-dark); color: white; padding: clamp(20px,4vw,36px); border-radius: 18px; margin: 32px 0; }
+.savings .trip h2 { margin: 0; color: white; }
+.savings .trip p { color: #e2f1e2; }
+.amounts { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit,minmax(min(100%,170px),1fr)); margin: 24px 0; }
+.amounts label { font-weight: 650; }
+.amounts input { display: block; width: 100%; padding: 12px; margin-top: 7px; border: 0; border-radius: 7px; font: inherit; color: var(--ink); }
+.trip output { display: block; font-size: clamp(1.3rem,3vw,2rem); font-weight: 750; color: #ffe3a6; }
+.trip button { background: transparent; color: white; font: inherit; cursor: pointer; border: 0; padding: 14px 0 4px; text-decoration: underline; }
+.trip :focus-visible { outline: 3px solid #ffe3a6; outline-offset: 3px; }
+nav { flex-wrap: wrap; }
