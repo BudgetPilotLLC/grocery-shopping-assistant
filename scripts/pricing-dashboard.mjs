@@ -32,7 +32,7 @@ ${key?`<h1>Price review</h1><p>Live Supabase queue · Reviewer access only · 15
 <p id="notice" role="status">Use your verified PantryCents reviewer account.</p>
 <div id="panel" hidden><button id="logout">Sign out</button>
 <fieldset id="controls"><select id="mode" aria-label="Price status"><option value="queue">Pending review</option><option value="published">Approved · unexpired</option></select><button id="refresh">Refresh</button><button id="prev">Previous</button><button id="next">Next</button></fieldset>
-<p>Check branch, date, UPC, pack and single-item price. Reject personal details, discounts and questionable matches. Approval makes prices visible to shoppers.</p><div id="reviews"></div></div>
+<p>Exact repeats of current reviewer-approved receipts can publish automatically. Withdrawing the original also withdraws linked repeats. Check branch, date, UPC, pack and single-item price. Reject personal details, discounts and questionable matches. Approval makes prices visible to shoppers.</p><div id="reviews"></div></div>
 <script>${script}</script>`:''}
 <h2>Price coverage</h2>
 <p>Audit snapshot · ${esc(a?.asOf??'Unavailable')} · ${esc(a?.source??'No export')}<br><small>Historical counts only. Recheck expiry before using a price. A dash means no data.</small></p>

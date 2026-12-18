@@ -13,8 +13,7 @@ transfers the reviewer role to the verified account in pc_pricing.reviewers. The
 verified email. The live pending queue and unexpired approvals are paged 50
 at a time. Verify the product, branch, UPC, size, date and regular price
 before confirming. Reject inaccurate or sensitive entries. Withdraw an
-unexpired approval to remove it from current comparisons. No decisions are
-automatic. If a request times out check both lists before retrying.
+unexpired approval to remove it from current comparisons. Exact recent repeat receipts can publish automatically. See below. If a request times out check both lists before retrying.
 
 The web page holds the session in memory and locks after 15 minutes.
 Sign out before leaving. Refresh reloads the selected live list. Coverage
@@ -29,3 +28,17 @@ manual input or a package scan. Exclude coupons, fees and multipacks.
 Confirm each batch before sharing. Duplicate UPCs are omitted from batch
 sharing. Confirmed lines are removed and the first failed submission stops
 the batch, leaving remaining lines for review. Existing daily limits apply.
+
+## Automatic repeats
+
+A new receipt observed within 48 hours can publish immediately if it matches
+a still-current human-approved receipt for the same branch, barcode, name,
+package and cents. A conflicting active observation blocks this shortcut.
+An automatic repeat cannot authorize later repeats. Withdrawing the human
+approval also withdraws its linked repeats. A matching price is a consistency
+check, not independent proof of purchase. The database stores no shopper ID
+on the observation. New prices and uncertain cases stay in the normal queue.
+
+The Thursday 10 AM local Codex ad run also summarizes pending exceptions.
+It needs this computer awake and connected. Review promptly when possible
+because prices expire within seven days and may lapse before Thursday.
