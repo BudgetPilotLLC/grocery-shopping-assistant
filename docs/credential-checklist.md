@@ -86,7 +86,7 @@ Needed for each approved provider:
 
 Likely first providers:
 
-- Instacart Developer Platform: best path for many local grocery retailers.
+- Instacart Developer Platform: shopping links only. Review [developer terms](https://docs.instacart.com/developer_platform_api/guide/terms_and_policies/developer_terms/) before integration. Exclude Instacart content from cross-retailer comparisons.
 - Walmart Marketplace or approved partner feed: product/item search.
 - Sam's Club advertising/developer API: catalog item search when approved.
 - Amazon Creators API: PantryCents now has a server-side `SearchItems` connector for regular Amazon.com products. It requires `AMAZON_PROVIDER=creators_api`, an Associate Tag, Credential ID, Credential Secret, and credential version. Keep all but the Associate Tag server-side.

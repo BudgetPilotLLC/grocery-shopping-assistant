@@ -69,3 +69,22 @@ test('partial or unavailable feeds never imply complete coverage',async()=>{
  assert.equal(page.truncated,true)
  await assert.rejects(nearby(now,async()=>({ok:false})))
 })
+import {receiptReview} from '../scripts/receipt-review.mjs'
+const ref={product:'Jiffy corn muffin mix',upc:'072486002205',qty:8.5,unit:'oz'}
+const line={...ref,count:1,cents:79,unconditional:true}
+const receipt={consent:true,day:now,store:'walmart-4588',zip:'32808',address:'3101 W Princeton St',items:[line]}
+const check=changes=>receiptReview({...receipt,...changes},[ref],new Date('2026-12-18T20:00:00Z'))
+test('redacted review preserves actual paid cents and does not echo private fields',()=>{
+ const result=check({items:[{...line,other:'private'}]})
+ assert.equal(result.review[0].cents,79)
+ assert.equal(JSON.stringify(result).includes('private'),false)
+})
+test('reject unconfirmed receipts, branch conflicts and stale dates',()=>{
+ for(const changes of [{consent:false},{day:'2026-12-11'},{day:'2026-12-19'},{store:'walmart-4425'},{zip:'32818'}])
+   assert.throws(()=>check(changes))
+})
+test('ambiguous lines and conditional prices stay out of review',()=>{
+ for(const change of [{count:2},{qty:17},{cents:0},{unconditional:false},{upc:'07248600220'},{product:'Honey'}])
+   assert.deepEqual(check({items:[{...line,...change}]}).skipped,[1])
+ assert.deepEqual(check({items:[line,line]}).skipped,[1,2])
+})

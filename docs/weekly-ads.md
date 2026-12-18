@@ -50,3 +50,14 @@ order by m.product,s.provider_store_id limit 30;
 Check each priority branch's public ad where permitted. Report exact matches and conflicts separately. These are research targets only. Verify store number, in-store channel, date, barcode, pack, final cents and absence of conditions. Do not use nationwide ads as branch evidence. Leave unresolved matches private. The automated task stops before staging branch observations or approving prices.
 
 An operator who has independently confirmed all fields can call pc_pricing.stage_branch_ad with the lead UUID, store key, exact directory URL, distinct retailer evidence URL, UPC-A text, quantity, unit, cents, inclusive local end date and true for unconditional. Only use a same-day checked lead. This stages an observation in Manage prices for separate review. Verify the evidence again before approval. Test with tests/orlando-matching.sql in a rollback transaction on an isolated test database.
+
+## Orlando receipt verification
+
+For a consenting shopper, use Scan → Receipt in the app and verify the package barcode and the exact store on the receipt. For private batch checks, run `node scripts/receipt-review.mjs` with a JSON object on stdin. Use only redacted item facts. Keep files outside Git. The refs array must come from the trusted operator query below, never from the receipt submitter.
+
+```sql
+select jsonb_agg(to_jsonb(r)) as refs from
+ (select product,upc,qty,unit from pc_pricing.pack_refs) r;
+```
+
+Input contains refs and batch. Batch fields are consent (true), store (e.g. walmart-4588), zip (string), address (directory street only), day (Eastern YYYY-MM-DD), items (array). Each line requires product, upc (string), qty (numeric package size), unit, count (one), cents (actual paid integer cents before tax), unconditional (true). Exclude discounted, weighted and returned purchases. Never copy the advertised price into a receipt. Compare the returned review lines with the original evidence, then submit confirmed items through Scan. Skipped indexes start at one. No automatic database write.
