@@ -64,6 +64,8 @@ struct ScanView: View {
     @State private var camera = false
     @State private var receiptMode = true
     @State private var photo: PhotosPickerItem?
+    @State private var batchReview = false
+    @State private var dateConfirmed = false
     @State private var pasted = ""
 
     var body: some View {
@@ -93,6 +95,20 @@ struct ScanView: View {
                 }
             }
             sharing
+            if !items.isEmpty && !setup.stores.isEmpty {
+                Section("Receipt review") {
+                    if !missingPacks.isEmpty {
+                        Button("Look up missing sizes (\(missingPacks.count))") {
+                            Task { await fillPacks() }
+                        }
+                        Text("Sends only these UPCs with your sign-in. Uses matching sizes from reviewed prices.").font(.caption)
+                    }
+                    Toggle("I checked the receipt date and store", isOn: $dateConfirmed)
+                    Button("Review complete lines (\(ready.count))") { batchReview = true }
+                        .disabled(ready.isEmpty || !dateConfirmed)
+                    Text("Only complete lines with unique barcodes qualify. Edit or remove incorrect items. Nothing is shared automatically.").font(.caption)
+                }
+            }
             if setup.admin {
                 NavigationLink("Manage prices") { ReviewPrices(account: account, setup: setup) }
             }
@@ -105,6 +121,27 @@ struct ScanView: View {
                 message = ""
             }
         }
+        .sheet(isPresented: $batchReview) {
+            NavigationStack {
+                List {
+                    Text(setup.label(store))
+                    Text(dayString)
+                    ForEach(ready) { line in
+                        VStack(alignment: .leading) {
+                            Text(line.product + " · $" + line.price)
+                            Text(line.barcode + " · " + line.size + " " + line.unit).font(.caption)
+                        }
+                    }
+                    Text("Share only regular single-package prices with no discounts, personal details or member conditions. Approved prices become public and remain after account deletion.")
+                    Button("Share these \(ready.count) prices for review") {
+                        let lines = ready
+                        batchReview = false
+                        Task { await shareLines(lines) }
+                    }.disabled(ready.isEmpty || busy)
+                    Button("Cancel", role: .cancel) { batchReview = false }
+                }.navigationTitle("Confirm prices")
+            }
+        }
         .navigationTitle("Scan")
         .scrollDismissesKeyboard(.interactively)
         .disabled(busy)
@@ -115,8 +152,8 @@ struct ScanView: View {
             if old.barcode != new.barcode || old.id != new.id { results = [] }
             if let i = items.firstIndex(where: { $0.id == new.id }) { items[i] = new }
         }
-        .onChange(of: store) { consent = false }
-        .onChange(of: date) { consent = false }
+        .onChange(of: store) { consent = false; dateConfirmed = false }
+        .onChange(of: date) { consent = false; dateConfirmed = false }
         .alert("PantryCents", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
             Button("OK") { message = "" }
         } message: { Text(message) }
@@ -198,6 +235,7 @@ struct ScanView: View {
                     ForEach(setup.stores) { Text($0.label).tag($0.id) }
                 }.pickerStyle(.navigationLink)
                 DatePicker("Observed", selection: $date, in: Calendar.current.date(byAdding: .day, value: -6, to: Date())!...Date(), displayedComponents: .date)
+                    .environment(\.timeZone, TimeZone(identifier: "America/New_York")!)
                 Picker("Source", selection: $draft.receipt) {
                     Text("Receipt").tag(true)
                     Text("Shelf").tag(false)
@@ -219,11 +257,74 @@ struct ScanView: View {
         }
     }
 
-    private var payload: [String: Any]? {
+    private var dayString: String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "America/New_York")
         formatter.dateFormat = "yyyy-MM-dd"
-        return draft.contribution(store: store, day: formatter.string(from: date), consent: consent)
+        return formatter.string(from: date)
+    }
+
+    private var payload: [String: Any]? {
+        draft.contribution(store: store, day: dayString, consent: consent)
+    }
+
+    private var missingPacks: [String] {
+        Array(Set(items.filter { $0.receipt && $0.size.isEmpty }
+            .compactMap { ScanDraft.upc($0.barcode) }).sorted().prefix(50))
+    }
+
+    private func fillPacks() async {
+        guard !busy, let owner = account.activeSession?.userID else { return }
+        busy = true
+        defer { busy = false }
+        var filled = 0
+        for code in missingPacks {
+            guard !Task.isCancelled, account.activeSession?.userID == owner else { break }
+            do {
+                let matches: [PriceRow] = try await account.scanRPC("lookup", ["upc": code])
+                guard let pack = matches.first, matches.allSatisfy({
+                    $0.unit == pack.unit && Double($0.size) == Double(pack.size)
+                }) else { continue }
+                for i in items.indices where items[i].receipt && items[i].size.isEmpty && ScanDraft.upc(items[i].barcode) == code {
+                    items[i].size = pack.size
+                    items[i].unit = pack.unit
+                    if draft.id == items[i].id { draft = items[i] }
+                    filled += 1
+                }
+            } catch {
+                message = "Lookup interrupted. Check the remaining sizes manually."
+                return
+            }
+        }
+        message = "Filled \(filled) lines. Check each size before sharing."
+    }
+
+    private var ready: [ScanDraft] {
+        let groups = Dictionary(grouping: items) { ScanDraft.upc($0.barcode) }
+        return Array(items.filter { line in
+            line.receipt && groups[ScanDraft.upc(line.barcode)]?.count == 1 &&
+            line.contribution(store: store, day: dayString, consent: true) != nil
+        }.prefix(50))
+    }
+
+    private func shareLines(_ lines: [ScanDraft]) async {
+        guard dateConfirmed, !busy, lines == ready, let owner = account.activeSession?.userID else { return }
+        busy = true
+        defer { busy = false; consent = false; dateConfirmed = false }
+        var sent = 0
+        for line in lines {
+            guard account.activeSession?.userID == owner, !Task.isCancelled,
+                  let body = line.contribution(store: store, day: dayString, consent: true) else { break }
+            do {
+                let ok: Bool = try await account.scanRPC("share", body)
+                guard ok else { break }
+                items.removeAll { $0.id == line.id }
+                sent += 1
+            } catch { break }
+        }
+        draft = items.first ?? ScanDraft()
+        message = "Confirmed \(sent) of \(lines.count) submissions. " + (sent == lines.count ? "Prices await review." : "Remaining lines kept. Check for duplicates, the daily limit or a lost connection.")
     }
 
     private func connect() async {
@@ -249,7 +350,7 @@ struct ScanView: View {
         defer { busy = false }
         do {
             results = try await account.scanRPC("lookup", ["upc": code])
-            if let first = results.first {
+            if let first = results.first, results.allSatisfy({ $0.unit == first.unit && Double($0.size) == Double(first.size) }) {
                 if draft.product.isEmpty { draft.product = first.product }
                 draft.size = first.size
                 draft.unit = first.unit
@@ -262,8 +363,12 @@ struct ScanView: View {
         guard let first = rows.first else { message = "No priced items found. Try a clearer photo or type the product and price manually."; return }
         items = rows
         draft = first
-        store = ""
-        date = Date()
+        dateConfirmed = false
+        consent = false
+        store = ScanDraft.branch(text, labels: Dictionary(uniqueKeysWithValues: setup.stores.map { ($0.id, $0.label) }))
+        let detected = ScanDraft.receiptDay(text)
+        date = detected ?? Date()
+        if detected == nil { message = "Receipt date unclear or outside the sharing window. Check the date before sharing." }
     }
 
     private func read(_ images: [UIImage]) async {

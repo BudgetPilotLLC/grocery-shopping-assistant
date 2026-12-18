@@ -21,14 +21,66 @@ struct ScanDraft: Equatable, Identifiable {
     }
 
     static func lines(_ text: String) -> [ScanDraft] {
-        text.split(whereSeparator: \.isNewline).compactMap { line in
-            let row = line.trimmingCharacters(in: .whitespaces)
-            guard let match = row.firstMatch(of: #/^(.+?)\s+\$?([0-9]{1,4}\.[0-9]{2})(?:\s*[A-Za-z])?$/#),
-                  match.1.contains(where: \.isLetter),
-                  match.1.range(of: #"(?i)\b(sub\s*total|total|balance|cash|change|tax|savings?|coupon|discount|debit|credit|visa|card|tender|mastercard|payment|refund|ebt|due)\b|@|[0-9]{7}|-$"#, options: .regularExpression) == nil,
-                  match.2 != "0.00" else { return nil }
-            return ScanDraft(product: String(match.1), price: String(match.2), receipt: true)
+        var rows = [ScanDraft]()
+        var previous = ""
+        for raw in text.split(whereSeparator: \.isNewline) {
+            var row = raw.trimmingCharacters(in: .whitespaces)
+            if row.wholeMatch(of: #/\$?[0-9]{1,4}\.[0-9]{2}(?:\s*[A-Za-z])?/#) != nil,
+               !previous.isEmpty { row = previous + " " + row }
+            previous = ""
+            guard let match = row.firstMatch(of: #/^(.+?)\s+\$?([0-9]{1,4}\.[0-9]{2})(?:\s*[A-Za-z])?$/#) else {
+                if !row.contains("@"), row.contains(where: \.isLetter), !row.contains("."), row.count <= 70 { previous = row }
+                continue
+            }
+            var name = String(match.1)
+            guard name.range(of: #"(?i)\b(sub\s*total|total|balance|cash|change|tax|savings?|coupon|discount|debit|credit|visa|card|tender|mastercard|amex|payment|refund|ebt|due|loyalty|member|rewards?|phone|auth|account|void|bogo|deposit|tips?|fee|return|receipt|register|cashier|store|address|date|order|transaction|weight|qty|each|for)\b|@|[%*/:]|\d+\.\d{2}\b(?!\s*(?:oz|fl oz|lb|gal|kg|g|ml|l)\b)|-\s*$|\b\d+\s*[xX]\s*\d+|^\s*\d+\s*[xX]\b|(?:^|\s)-\s*\d"#, options: .regularExpression) == nil,
+                  match.2 != "0.00" else { continue }
+            var code = ""
+            if let found = name.firstMatch(of: #/\b[0-9]{12,13}\b/#) {
+                guard let checked = upc(String(found.output)) else { continue }
+                code = checked
+                name.removeSubrange(found.range)
+            }
+            guard name.range(of: #"([0-9][^a-zA-Z]*){7}"#, options: .regularExpression) == nil else { continue }
+            let sizes = name.lowercased().matches(of: #/\b([0-9]{1,5}(?:\.[0-9]{1,3})?)\s*(fl\s*oz|oz|ct|gal|lb|ml|kg|g|l)\b/#)
+            var size = "", unit = "ct"
+            if sizes.count == 1, let pack = sizes.first {
+                size = String(pack.1)
+                unit = String(pack.2).filter { !$0.isWhitespace }
+                if unit == "floz" { unit = "fl oz" }
+                name = name.replacingOccurrences(of: String(pack.0), with: "", options: .caseInsensitive)
+            }
+            name = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard name.contains(where: \.isLetter), name.count <= 120 else { continue }
+            rows.append(ScanDraft(product: name, price: String(match.2), barcode: code,
+                                  size: size, unit: unit, receipt: true))
         }
+        return rows
+    }
+
+    static func receiptDay(_ text: String, now: Date = Date()) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "America/New_York")
+        formatter.dateFormat = "M/d/yyyy"
+        let dates = Set(text.matches(of: #/\b([0-9]{1,2})[\/-]([0-9]{1,2})[\/-]((?:20)?[0-9]{2})\b/#).map {
+            "\($0.1)/\($0.2)/" + ($0.3.count == 2 ? "20" : "") + String($0.3)
+        })
+        guard dates.count == 1, let day = formatter.date(from: dates.first!),
+              day <= now, day > now.addingTimeInterval(-604800) else { return nil }
+        return day
+    }
+
+    static func branch(_ text: String, labels: [String:String]) -> String {
+        let clean = { (s:String) in s.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") }
+        let body = " " + clean(text) + " "
+        let hits = labels.filter { _, label in
+            let parts = label.components(separatedBy: " · Orlando, ")
+            guard parts.count == 2, let zip = parts[1].split(separator: " ").last, zip.count == 5 else { return false }
+            let street = clean(String(parts[1].dropLast(6)))
+            return street.count > 5 && [clean(parts[0]), street, String(zip)].allSatisfy { body.contains(" " + $0 + " ") }
+        }
+        return hits.count == 1 ? hits.first!.key : ""
     }
 
     var cents: Int? {

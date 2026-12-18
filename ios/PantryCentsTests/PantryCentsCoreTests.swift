@@ -47,6 +47,21 @@ final class PantryCentsCoreTests: XCTestCase {
         XCTAssertEqual(ScanDraft.upc(code), "036000291452")
     }
 
+    func testReceiptAutofill() throws {
+        let rows = ScanDraft.lines("MILK 1 GAL 036000291452 3.12 F\nJUICE 52 FL OZ\n$3.75\nCOUPON 2.00\nCARD 036000291452 4.00\nEGGS 036000291453 2.00\nBANANA 2 @ 0.50 1.00")
+        XCTAssertEqual(rows.map(\.product), ["MILK","JUICE"])
+        XCTAssertEqual(rows.map(\.barcode), ["036000291452",""])
+        XCTAssertEqual(rows.map(\.size), ["1","52"])
+        XCTAssertEqual(rows.map(\.unit), ["gal","fl oz"])
+        let labels = ["a":"ALDI · Orlando, 1768 N John Young Parkway 32808"]
+        XCTAssertEqual(ScanDraft.branch("ALDI\n1768 N John Young Parkway\nOrlando FL 32808", labels: labels), "a")
+        XCTAssertEqual(ScanDraft.branch("ALDI 32808", labels: labels), "")
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-18T15:00:00Z"))
+        XCTAssertNotNil(ScanDraft.receiptDay("12/17/26", now: now))
+        XCTAssertNil(ScanDraft.receiptDay("12/17/26 12/18/26", now: now))
+        XCTAssertNil(ScanDraft.receiptDay("11/01/26", now: now))
+    }
+
     func testReceiptReviewAndConsent() throws {
         let rows = ScanDraft.lines("MILK 3.99 F\nEGGS $2.25\nTAX 0.10\nTOTAL 6.34\nVISA 6.34\nCARD 123456789 0.99")
         XCTAssertEqual(rows.map(\.cents), [399,225])
