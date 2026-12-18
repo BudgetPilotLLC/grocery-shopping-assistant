@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Grocery savings guide and trip calculator | PantryCents</title>
+  <meta name="description" content="Compare grocery trip costs, package sizes and weekly offers with a free calculator.">
+  <link rel="canonical" href="https://budgetpilotllc.github.io/grocery-shopping-assistant/savings.html">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="savings.js"></script></head>
+<body class="plain-page">
+  <header class="site-nav plain">
+    <a class="brand" href="./" aria-label="PantryCents home"><span class="brand-mark">P</span><span>PantryCents</span></a>
+    <nav aria-label="Primary"><a href="./">Home</a><a href="about.html">About</a><a href="recommendations.html">Starter Picks</a><a href="support.html">Support</a></nav>
+  </header>
+  <main class="document savings">
+    <p class="eyebrow">Orlando shopping guide · December 18, 2026</p>
+    <h1>Is a second grocery stop worth it?</h1>
+    <p class="lead">A $6 discount can turn into a $2 saving by the time you get home. Start with the cost of your whole list, then see what the extra stop takes out of your pocket.</p>
+    <p>By the PantryCents team at Edge Business Ventures LLC. All prices are examples. This guide contains no affiliate links.</p>
+    <section class="trip" id="calc">
+      <h2>Compare your trip</h2>
+      <p>Use the same items and quantities for both trips. The split total includes both stores. Your numbers stay in this tab.</p>
+      <div class="amounts">
+        <label>One store ($)<input type="number" inputmode="decimal" min="0" max="99999" step=".01" required value="48.00"></label>
+        <label>Split total ($)<input type="number" inputmode="decimal" min="0" max="99999" step=".01" required value="42.00"></label>
+        <label>Extra travel ($)<input type="number" inputmode="decimal" min="0" max="99999" step=".01" required value="4.00"></label>
+      </div>
+      <output aria-live="polite"></output>
+      <button type="button" hidden>Reset example</button>
+      <noscript>Subtract the split total and extra travel from the one-store total. Here $48 − $42 − $4 leaves $2.</noscript>
+    </section>
+    <section>
+      <h2>Count only the detour</h2>
+      <p>Say you already drive past a second store on West Colonial Drive. If stopping there adds two miles, use two miles, even if the whole trip is twelve. For a car that gets 25 miles per gallon with gas at an illustrative $3.50, the extra fuel costs 28 cents. Include extra tolls or pickup fees, too.</p>
+      <p>Change the travel field to $0.28. The $6 gap now leaves $5.72. If the stop also takes 20 minutes, would you still make it? Set a minimum saving before you leave home.</p>
+    </section>
+    <section>
+      <h2>Check the missing item</h2>
+      <p>A store offering four items for $16 can look cheaper than one selling all five for $19. But if the missing item costs $3.50 elsewhere, the first basket already costs $19.50 before any extra travel. If you cannot price a replacement, leave the comparison open.</p>
+      <p>For pickup, confirm the address and time slot first. If an item sells out, decide whether another size or brand will work and update the total before accepting a substitution.</p>
+    </section>
+    <section>
+      <h2>Buy the amount you’ll use</h2>
+      <p>A 12 oz bag of shredded cheese for $3 costs 25¢ per ounce. A 20 oz bag for $4 costs 20¢ per ounce. If you use only 14 oz of the larger bag and throw out the rest, you paid about 29¢ per ounce used.</p>
+      <p>To find the break-even point, divide $4 by $0.25. You need to use 16 oz to match the smaller bag’s unit cost. Before buying the large bag, pick a meal for those extra ounces.</p>
+    </section>
+    <section>
+      <h2>Read the offer before counting it</h2>
+      <p>For a “two for $5” offer, check whether buying two is required. If one costs $3 and you only need one, buying the pair adds $2 to this trip. Look for member requirements, digital coupons and expiration dates. Compare your receipt with the total you expected while you still remember which offers you used.</p>
+      <p>Found a confusing deal? <a href="mailto:support@edgebusinessventures.com">Send us the offer wording</a> without account numbers or receipt photos.</p>
+    </section>
+  </main>
+  <footer>
+    <div><strong>PantryCents</strong><p>Private grocery lists and clearer basket comparisons.</p></div>
+    <div class="footer-links"><a href="about.html">About</a><a href="privacy.html">Privacy</a><a href="support.html">Support</a><a href="terms.html">Terms</a></div>
+  </footer>
+</body>
+</html>
