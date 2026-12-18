@@ -45,3 +45,27 @@ test('weekly flyer dates are discovery hints only',()=>{
  assert.throws(()=>flyerWindows('Valid 12/16 - 12/24','2026-12-18'))
  assert.deepEqual(flyerWindows('Winter Park North Valid 12/29 - 1/4 Valid 1/8 - 1/12','2027-01-02'),['2026-12-29 through 2027-01-04'])
 })
+import {locations,barcode,candidates,nearby} from '../scripts/orlando-sources.mjs'
+const now='2026-12-18'
+const sample={id:42,date:now,product_code:'0072486002205',product:{quantity:'8.5 oz'},
+ currency:'USD',price:0.6,type:'PRODUCT',price_is_discounted:false,receipt_quantity:1,proof:{type:'RECEIPT'},
+ location:{osm_address_country_code:'US',osm_brand:'Publix',osm_address_postcode:'32839',
+ osm_display_name:'Publix, 5265, S John Young Pkwy, Orlando, Orange County, Florida, 32839, United States'}}
+test('directory, check digits and exact pack',()=>{
+ assert.ok(locations().length>=60)
+ assert.equal(barcode('0072486002205'),'072486002205')
+ for(const bad of [72486002205,'000000000000','051000246377','1072486002205'])assert.equal(barcode(bad),null)
+ assert.deepEqual(candidates([sample],now).review,[{store:'publix-605',upc:'072486002205',pack:'8.5 oz',
+   cents:60,date:now,source:'https://prices.openfoodfacts.org/api/v1/prices/42'}])
+})
+test('no guesses for address, discount, multipack or stale evidence',()=>{
+ for(const changes of [{date:'2026-12-11'},{date:'2026-12-19'},{price_is_discounted:true},{price:1.345},
+   {receipt_quantity:2},{product:{quantity:'2 x 8.5 oz'}},{location:{...sample.location,
+   osm_display_name:sample.location.osm_display_name.replace('S John Young Pkwy','Americana Boulevard')}}])
+   assert.equal(candidates([{...sample,...changes}],now).review.length,0)
+})
+test('partial or unavailable feeds never imply complete coverage',async()=>{
+ const page=await nearby(now,async()=>({ok:true,json:async()=>({total:51,items:[sample]})}))
+ assert.equal(page.truncated,true)
+ await assert.rejects(nearby(now,async()=>({ok:false})))
+})

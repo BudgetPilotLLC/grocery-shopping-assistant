@@ -2,6 +2,7 @@ import {readFileSync,writeFileSync,mkdirSync,readdirSync,statSync,renameSync} fr
 import {join,resolve} from 'node:path'
 import {homedir} from 'node:os'
 import {pathToFileURL} from 'node:url'
+import {nearby} from './orlando-sources.mjs'
 import {stage} from './ad-queue.mjs'
 
 const fields='banner,market,product,pack,cents,terms,source_url,starts,ends,checked,audience'
@@ -73,6 +74,7 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
  const dir=join(homedir(),'.pantrycents','private-ads')
  const report=collect(dir,today)
  if(process.argv.includes('--check-links')){
+   try{report.openPrices=await nearby(today)}catch{report.openPrices={unavailable:true}}
    await Promise.all(report.retailers.map(async row=>{
      try{
        const flyer=row.banner==='Whole Foods Winter Park North'
