@@ -67,6 +67,13 @@ struct ContentView: View {
             .tag(PantryTab.stores)
 
             NavigationStack {
+                ScanView(model: model, account: account)
+            }
+            .id(account.activeSession?.userID)
+            .tabItem { Label("Scan", systemImage: "barcode.viewfinder") }
+            .tag(PantryTab.scan)
+
+            NavigationStack {
                 SettingsView(model: model, account: account)
             }
             .tabItem {
@@ -115,6 +122,7 @@ struct ContentView: View {
 }
 
 private enum PantryTab {
+    case scan
     case list
     case compare
     case stores
@@ -1505,6 +1513,7 @@ private enum AppInformationPage: String, CaseIterable, Identifiable {
             [
                 .init(title: "Your account and list", body: "Edge Business Ventures LLC operates PantryCents. When you register or sign in, Supabase processes your email, password or verification code and account ID to authenticate you and recover access. We use your account ID to sync list text, item order, checked status and update times between devices. Keep sensitive details out of grocery entries."),
                 .init(title: "Local storage and live prices", body: "The app keeps list data, session information and shopping preferences on your device. When you use live pricing, Supabase processes grocery searches, your shopping ZIP and store selection. We send the ZIP to Kroger to locate a store and product terms and a store identifier to find offers. We do not send your account email to Kroger for these searches. Supabase can also process basket items and offers to calculate totals."),
+                .init(title: "Scans and optional price sharing", body: "PantryCents reads photos on your device and keeps scan drafts in memory. Clear scans to discard them. Adding an item syncs its name to your list. A separate UPC lookup sends the code to Supabase even in Demo mode. Sharing is off by default. For each price you submit, we receive the product name, UPC, package size and unit, price, store, date and source for review. Other signed-in users can see approved prices. We keep price history without an account ID, so these records can remain after account deletion. Supabase authenticates requests and stores your latest daily submission count separately until account deletion. Do not enter private details. Contact support with the store, date and UPC to request a correction."),
                 .init(title: "Your choices", body: "Choose Demo in Settings to use sample prices. This stops new live price searches but does not turn off account sync. You can change your ZIP, edit your list, sign out and choose whether to share a list or follow a store link. Anyone you share a list with may keep a copy."),
                 .init(title: "Security and diagnostics", body: "We use HTTPS and account access controls to protect cloud lists. Supabase may log IP addresses, request URLs including search terms and ZIP codes, timestamps and errors for security and troubleshooting. GitHub Pages logs visitor IP addresses for site security. Apple handles TestFlight distribution and may share tester details, usage, crashes and feedback you submit, including screenshots, with us to improve the beta."),
                 .init(title: "Service providers and links", body: "We use providers to run and protect the service and expect them to safeguard the data they handle for us. We do not sell personal information or use it for cross-app advertising. Retailers apply their own privacy policies when you open links. Affiliate links may identify the referral and earn us a commission. We do not ask for retailer passwords."),
@@ -1526,6 +1535,7 @@ private enum AppInformationPage: String, CaseIterable, Identifiable {
                 .init(title: "Price estimates", body: "PantryCents helps plan grocery purchases. Demo uses fictional examples. Live results cover supported stores only. A partial subtotal excludes unmatched items. Product matches, sizes, availability, loyalty offers and prices can change or be incorrect. Estimates may exclude tax, travel, fees and substitutions. Verify the product, allergens and checkout price with the retailer. We cannot guarantee savings."),
                 .init(title: "Retailers and commissions", body: "Retailers handle purchases, fulfillment, returns and refunds under their own terms. We may earn a commission from qualifying links. As an Amazon Associate, Edge Business Ventures LLC earns from qualifying purchases."),
                 .init(title: "Your content and our software", body: "You keep your rights to your lists and allow us to store, sync and process them to provide the features you use. Only submit content you have permission to use. Edge Business Ventures LLC and its licensors own the app and original materials. You may use the service for personal grocery planning subject to these terms and applicable Apple terms."),
+                .init(title: "Community prices", body: "Only submit accurate, recently observed prices you have the right to share. Check scanned text, package size and location. Exclude personal information, loyalty discounts and conditional offers. You allow Edge Business Ventures LLC to review, retain and display submitted price facts to operate PantryCents. We may reject or withdraw reports. Prices may change before checkout."),
                 .init(title: "Beta availability and ending use", body: "Features may change or stop working, and beta data may be lost. Keep a separate copy of important lists. We may restrict access to address abuse, security risks or legal obligations. You can stop using the service at any time. To remove your cloud account and owned lists, confirm Delete account under Settings, Account. See the Privacy Policy for retention details."),
                 .init(title: "Warranties and rights", body: "We provide the beta as available without promising uninterrupted operation, accuracy or fitness for a particular purpose. To the extent permitted by law, we disclaim implied warranties and exclude liability for indirect or consequential losses. These terms preserve all consumer rights, remedies and liabilities that applicable law does not allow us to exclude."),
                 .init(title: "Changes and questions", body: "We will post updated terms with a new date and give notice of material changes before they apply. If you disagree, stop using the service. For questions or to resolve an issue, email support@edgebusinessventures.com.")

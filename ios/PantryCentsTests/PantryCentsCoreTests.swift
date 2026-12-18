@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 private final class TemporaryGatewayFailure: URLProtocol {
     static var statuses = [Int]()
@@ -15,6 +16,52 @@ private final class TemporaryGatewayFailure: URLProtocol {
 }
 
 final class PantryCentsCoreTests: XCTestCase {
+    func testReceiptPhotoRecognition() throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 250)).image { canvas in
+            UIColor.white.setFill()
+            canvas.fill(CGRect(x: 0, y: 0, width: 800, height: 250))
+            for (text, x, y) in [("MILK", 30, 30), ("3.99", 600, 30), ("TOTAL", 30, 140), ("3.99", 600, 140)] {
+                (text as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [.font: UIFont.systemFont(ofSize: 52), .foregroundColor: UIColor.black])
+            }
+        }
+        let text = try ScanReader.recognize([image], receipt: true)
+        XCTAssertEqual(ScanDraft.lines(text).map(\.cents), [399], text)
+    }
+
+    func testBarcodePhotoRecognition() throws {
+        // UPC-A 036000291452, encoded with guard bars and quiet zones.
+        let left = ["0001101","0011001","0010011","0111101","0100011","0110001","0101111","0111011","0110111","0001011"]
+        let right = [2,9,1,4,5,2].map { left[$0] }.joined().map { $0 == "1" ? "0" : "1" }.joined()
+        let bars = "101" + [0,3,6,0,0,0].map { left[$0] }.joined() + "01010" + right + "101"
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400), format: format).image { canvas in
+            UIColor.white.setFill()
+            canvas.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+            UIColor.black.setFill()
+            for (i, bar) in bars.enumerated() where bar == "1" {
+                canvas.fill(CGRect(x: 62 + i * 5, y: 50, width: 5, height: 300))
+            }
+        }
+        let code = try ScanReader.recognize([image], receipt: false)
+        XCTAssertEqual(ScanDraft.upc(code), "036000291452")
+    }
+
+    func testReceiptReviewAndConsent() throws {
+        let rows = ScanDraft.lines("MILK 3.99 F\nEGGS $2.25\nTAX 0.10\nTOTAL 6.34\nVISA 6.34\nCARD 123456789 0.99")
+        XCTAssertEqual(rows.map(\.cents), [399,225])
+        var row = try XCTUnwrap(rows.first)
+        row.barcode = "0036000291452"
+        row.size = "1"
+        XCTAssertNil(row.contribution(store: "pilot", day: "2026-12-17", consent: false))
+        let body = try XCTUnwrap(row.contribution(store: "pilot", day: "2026-12-17", consent: true))
+        XCTAssertEqual(body["upc"] as? String, "036000291452")
+        XCTAssertEqual(Set(body.keys), Set(["upc","size","product","store","unit","cents","source","day","consent"]))
+        XCTAssertNil(ScanDraft.upc("036000291453"))
+        XCTAssertNil(ScanDraft.upc("000000000000"))
+        row.price = "1.005"
+        XCTAssertNil(row.cents)
+    }
     func testSearchRetriesTransientGatewayFailureOnlyOnce() async throws {
         let settings = URLSessionConfiguration.ephemeral
         settings.protocolClasses = [TemporaryGatewayFailure.self]

@@ -14,8 +14,10 @@
 		111111111111111111111103 /* GroceryParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111111111111111111111003 /* GroceryParser.swift */; };
 		111111111111111111111104 /* CatalogLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111111111111111111111004 /* CatalogLoader.swift */; };
 		111111111111111111111105 /* PricingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111111111111111111111005 /* PricingEngine.swift */; };
+		C11111111111111111111105 /* ScanCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11111111111111111111005 /* ScanCore.swift */; };
 		111111111111111111111106 /* PantryViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111111111111111111111006 /* PantryViewModel.swift */; };
 		111111111111111111111107 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111111111111111111111007 /* ContentView.swift */; };
+		AB1111111111111111111107 /* Scan.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1111111111111111111007 /* Scan.swift */; };
 		111111111111111111111108 /* catalog.csv in Resources */ = {isa = PBXBuildFile; fileRef = 111111111111111111111008 /* catalog.csv */; };
 		111111111111111111111109 /* grocery-list.txt in Resources */ = {isa = PBXBuildFile; fileRef = 111111111111111111111009 /* grocery-list.txt */; };
 		11111111111111111111110B /* PantryStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11111111111111111111100B /* PantryStorage.swift */; };
@@ -34,6 +36,7 @@
 		222222222222222222222103 /* GroceryParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111111111111111111111003 /* GroceryParser.swift */; };
 		222222222222222222222104 /* CatalogLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111111111111111111111004 /* CatalogLoader.swift */; };
 		222222222222222222222105 /* PricingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111111111111111111111005 /* PricingEngine.swift */; };
+		C22222222222222222222105 /* ScanCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11111111111111111111005 /* ScanCore.swift */; };
 		22222222222222222222210B /* PantryStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11111111111111111111100B /* PantryStorage.swift */; };
 		22222222222222222222210C /* ListImportURL.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11111111111111111111100C /* ListImportURL.swift */; };
 		22222222222222222222210E /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11111111111111111111100E /* AppSettings.swift */; };
@@ -61,8 +64,10 @@
 		111111111111111111111003 /* GroceryParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroceryParser.swift; sourceTree = "<group>"; };
 		111111111111111111111004 /* CatalogLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogLoader.swift; sourceTree = "<group>"; };
 		111111111111111111111005 /* PricingEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PricingEngine.swift; sourceTree = "<group>"; };
+		C11111111111111111111005 /* ScanCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanCore.swift; sourceTree = "<group>"; };
 		111111111111111111111006 /* PantryViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PantryViewModel.swift; sourceTree = "<group>"; };
 		111111111111111111111007 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		AB1111111111111111111007 /* Scan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Scan.swift; sourceTree = "<group>"; };
 		111111111111111111111008 /* catalog.csv */ = {isa = PBXFileReference; lastKnownFileType = text; name = catalog.csv; path = ../data/catalog.csv; sourceTree = SOURCE_ROOT; };
 		111111111111111111111009 /* grocery-list.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "grocery-list.txt"; path = "../data/grocery-list.txt"; sourceTree = SOURCE_ROOT; };
 		11111111111111111111100A /* PantryCents.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PantryCents.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -117,11 +122,13 @@
 			children = (
 				111111111111111111111001 /* PantryCentsApp.swift */,
 				111111111111111111111007 /* ContentView.swift */,
+				AB1111111111111111111007 /* Scan.swift */,
 				111111111111111111111006 /* PantryViewModel.swift */,
 				111111111111111111111002 /* Models.swift */,
 				111111111111111111111003 /* GroceryParser.swift */,
 				111111111111111111111004 /* CatalogLoader.swift */,
 				111111111111111111111005 /* PricingEngine.swift */,
+				C11111111111111111111005 /* ScanCore.swift */,
 				11111111111111111111100B /* PantryStorage.swift */,
 				11111111111111111111100C /* ListImportURL.swift */,
 				11111111111111111111100E /* AppSettings.swift */,
@@ -309,6 +316,7 @@
 				111111111111111111111103 /* GroceryParser.swift in Sources */,
 				111111111111111111111104 /* CatalogLoader.swift in Sources */,
 				111111111111111111111105 /* PricingEngine.swift in Sources */,
+				C11111111111111111111105 /* ScanCore.swift in Sources */,
 				11111111111111111111110B /* PantryStorage.swift in Sources */,
 				11111111111111111111110C /* ListImportURL.swift in Sources */,
 				11111111111111111111110E /* AppSettings.swift in Sources */,
@@ -320,6 +328,7 @@
 				111111111111111111111124 /* SupabaseGroceryListClient.swift in Sources */,
 				111111111111111111111106 /* PantryViewModel.swift in Sources */,
 				111111111111111111111107 /* ContentView.swift in Sources */,
+				AB1111111111111111111107 /* Scan.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -331,6 +340,7 @@
 				222222222222222222222103 /* GroceryParser.swift in Sources */,
 				222222222222222222222104 /* CatalogLoader.swift in Sources */,
 				222222222222222222222105 /* PricingEngine.swift in Sources */,
+				C22222222222222222222105 /* ScanCore.swift in Sources */,
 				22222222222222222222210B /* PantryStorage.swift in Sources */,
 				22222222222222222222210C /* ListImportURL.swift in Sources */,
 				22222222222222222222210E /* AppSettings.swift in Sources */,
