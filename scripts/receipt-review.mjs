@@ -8,7 +8,7 @@ export function receiptReview(batch,refs,now=new Date()){
  if(batch?.consent!==true||!Array.isArray(batch.items)||batch.items.length<1||batch.items.length>50)
    throw Error('Confirm sharing of 1-50 redacted lines')
  const store=locations().find(s=>s.key===batch.store)
- if(!store||store.banner!=='Walmart'||batch.zip!==store.zip||batch.address!==store.street)
+ if(!store||!['Walmart','Publix','ALDI','Winn-Dixie'].includes(store.banner)||batch.zip!==store.zip||batch.address!==store.street)
    throw Error('Check branch number, address and ZIP')
  const day=batch.day
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York'}).format(now)
@@ -30,7 +30,12 @@ export function receiptReview(batch,refs,now=new Date()){
    review.push({store:store.key,day,source:'receipt',product:matches[0].product,upc:code,
      size:String(line.qty),unit:matches[0].unit,cents:line.cents})
  }
- return {review,skipped}
+ const result={review,skipped}
+ if(review.length&&!skipped.length){
+   result.batch={store:store.key,zip:store.zip,address:store.street,consent:true,day,
+     items:review.map(({product,upc,size,unit,cents})=>({product,upc,qty:Number(size),unit,cents,count:1,unconditional:true}))}
+ }
+ return result
 }
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
  try{

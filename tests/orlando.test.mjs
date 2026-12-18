@@ -88,3 +88,13 @@ test('ambiguous lines and conditional prices stay out of review',()=>{
    assert.deepEqual(check({items:[{...line,...change}]}).skipped,[1])
  assert.deepEqual(check({items:[line,line]}).skipped,[1,2])
 })
+test('operator batch is allowlisted, normalized and all-or-nothing',()=>{
+ for(const s of locations()){
+   const fields={store:s.key,zip:s.zip,address:s.street}
+   if(s.banner==="Sam's Club"){assert.throws(()=>check(fields));continue}
+   const result=check({...fields,items:[{...line,upc:'0072486002205',private:'ignore'}]})
+   assert.deepEqual(result.batch.items,[line])
+   assert.equal(result.batch.store,s.key)
+ }
+ assert.equal(check({items:[line,{...line,upc:'invalid'}]}).batch,undefined)
+})
