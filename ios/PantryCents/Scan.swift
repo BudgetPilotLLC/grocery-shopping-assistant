@@ -29,11 +29,11 @@ private struct PriceRow: Decodable {
 
 @MainActor
 private extension AccountViewModel {
-    func scanRPC<T: Decodable>(_ action: String, _ payload: [String: Any] = [:]) async throws -> T {
+    func scanRPC<T: Decodable>(_ action: String, _ payload: [String: Any] = [:], ads: Bool = false) async throws -> T {
         guard let session = activeSession, let root = configuration.supabaseURL else {
             throw URLError(.userAuthenticationRequired)
         }
-        var request = URLRequest(url: root.appendingPathComponent("rest/v1/rpc/community_scan"),
+        var request = URLRequest(url: root.appendingPathComponent(ads ? "rest/v1/rpc/weekly_ads" : "rest/v1/rpc/community_scan"),
                                  cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -312,6 +312,73 @@ private struct ScanCamera: UIViewControllerRepresentable {
     }
 }
 
+private struct AdLead: Decodable, Identifiable {
+    let id, banner, market, product, pack, terms, source_url, starts, checked: String
+    let ends: String?
+    let cents: Int
+}
+
+private struct WeeklyAds: View {
+    let account: AccountViewModel
+    @State private var rows: [AdLead] = []
+    @State private var offset = 0
+    @State private var busy = false
+    @State private var failed = false
+    @State private var selection: AdLead?
+
+    var body: some View {
+        List {
+            Text("Private leads only. Verify the store, package, UPC and restrictions before using a price. These offers do not affect comparisons.")
+                .font(.footnote)
+            if failed { Text("Could not load ads. Check your sign-in and refresh.").foregroundStyle(.red) }
+            if rows.isEmpty && !busy && !failed { Text("No current ads on this page.") }
+            ForEach(rows) { row in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("\(row.banner) · \(row.market)").font(.subheadline).foregroundStyle(.secondary)
+                    Text(row.product).font(.headline)
+                    Text("\(Double(row.cents) / 100, format: .currency(code: "USD")) · \(row.pack)").bold()
+                    Text(row.terms)
+                    Text(row.ends.map { "\(row.starts) through \($0)" } ?? "Dates unconfirmed · checked \(row.checked)")
+                        .font(.caption)
+                    HStack {
+                        if let url = URL(string: row.source_url), url.scheme == "https" {
+                            Link("Check source", destination: url)
+                        }
+                        Spacer()
+                        Button("Dismiss", role: .destructive) { selection = row }
+                    }.buttonStyle(.borderless)
+                }
+            }
+            HStack {
+                Button("Previous") { offset -= 50 }.disabled(offset == 0)
+                Spacer()
+                Button("Next") { offset += 50 }.disabled(rows.count < 50)
+            }.buttonStyle(.borderless)
+        }
+        .navigationTitle("Weekly ads")
+        .toolbar { Button("Refresh") { Task { await load() } } }
+        .disabled(busy)
+        .overlay { if busy { ProgressView() } }
+        .task(id: offset) { await load() }
+        .alert(item: $selection) { item in
+            Alert(title: Text("Dismiss \(item.product)?"),
+                  primaryButton: .destructive(Text("Dismiss")) { Task { await load(item.id) } },
+                  secondaryButton: .cancel())
+        }
+    }
+
+    private func load(_ id: String? = nil) async {
+        busy = true
+        failed = false
+        rows = []
+        defer { busy = false }
+        do {
+            if let id { let _: Bool = try await account.scanRPC("dismiss", ["id": id], ads: true) }
+            rows = try await account.scanRPC("list", ["offset": offset], ads: true)
+        } catch { failed = true }
+    }
+}
+
 private struct ReviewPrices: View {
     let account: AccountViewModel
     let setup: ScanSetup
@@ -325,6 +392,7 @@ private struct ReviewPrices: View {
 
     var body: some View {
         List {
+            NavigationLink("Weekly ad leads") { WeeklyAds(account: account) }
             Picker("Prices", selection: $published) {
                 Text("Pending").tag(false)
                 Text("Published").tag(true)
