@@ -23,6 +23,7 @@ export function startReview(root,key){
    list.replaceChildren()
    stores.clear()
    form.reset()
+   method()
    offset=0
    el('mode').value='queue'
    panel.hidden=true
@@ -79,13 +80,38 @@ export function startReview(root,key){
      else notice.textContent=msg+' Queue unavailable. Refresh or sign in again.'
    }
  }
+ function method(){
+   const code=el('method').value==='email'
+   el('password').hidden=el('password').disabled=code
+   el('sendCode').hidden=!code
+   el('otp').hidden=el('otp').disabled=!code
+   el('otp').value=el('password').value=''
+   el('signin').textContent=code?'Verify code':'Sign in'
+   notice.textContent=code?'Enter the code sent to your business email.':'Use your verified PantryCents reviewer account.'
+ }
+ el('method').onchange=method
+ el('sendCode').onclick=async()=>{
+   if(!el('email').reportValidity())return
+   const email=el('email').value.trim()
+   if(!confirm('Send a sign-in code to '+email+'? This creates a PantryCents account if needed.'))return
+   el('sendCode').disabled=true
+   try{
+     await request('/auth/v1/otp',{email,create_user:true},'')
+     notice.textContent='Check your email for a code.'
+   }catch{notice.textContent='Could not request a code. Check the account or try again later.'}
+   finally{el('sendCode').disabled=false}
+ }
  form.onsubmit=async event=>{
    event.preventDefault()
    const current=++epoch
    el('signin').disabled=true
    notice.textContent='Checking reviewer access…'
    try{
-     const pending=request('/auth/v1/token?grant_type=password',{email:el('email').value.trim(),password:el('password').value})
+     const email=el('email').value.trim()
+     const pending=el('method').value==='email'
+       ?request('/auth/v1/verify',{email,token:el('otp').value.trim(),type:'email'})
+       :request('/auth/v1/token?grant_type=password',{email,password:el('password').value})
+     el('otp').value=''
      el('password').value=''
      const auth=await pending
      if(current!==epoch)return
@@ -93,7 +119,28 @@ export function startReview(root,key){
      token=auth.access_token
      const setup=await rpc('setup')
      if(current!==epoch)return
-     if(setup.admin!==true)return lock('This account does not have reviewer access.')
+     if(setup.admin!==true){
+       notice.textContent='Email verified. Reviewer access is not yet assigned. Use Refresh access after the transfer.'
+       form.hidden=true
+       panel.hidden=false
+       el('controls').disabled=true
+       const retry=document.createElement('button')
+       retry.textContent='Refresh access'
+       retry.onclick=async()=>{
+         try{
+           const updated=await rpc('setup')
+           if(epoch!==current||updated.admin!==true)return
+           stores=new Map(updated.stores.map(s=>[s.id,s.label]))
+           el('controls').disabled=false
+           await load()
+         }catch{if(epoch===current)lock('Sign in again.')}
+       }
+       list.replaceChildren()
+       list.append(retry)
+       timer=setTimeout(()=>lock('Review session ended.'),15*60*1000)
+       return
+     }
+     el('controls').disabled=false
      stores=new Map(setup.stores.map(s=>[s.id,s.label]))
      timer=setTimeout(()=>lock('Review session ended.'),15*60*1000)
      panel.hidden=false

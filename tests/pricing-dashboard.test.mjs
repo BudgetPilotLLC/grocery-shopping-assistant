@@ -23,9 +23,9 @@ function dashboard(admin=true){
  const source=html.match(/<script>(.*?)<\/script>/s)[1]
  assert.ok(html.includes("sha256-"+createHash('sha256').update(source).digest('base64')))
  const element=()=>({children:[],append(...items){this.children.push(...items)},replaceChildren(){this.children=[]},reset(){}})
- const ui={email:element(),password:element()},calls=[]
+ const ui={email:element(),password:element(),otp:element()},calls=[]
  const document={getElementById:id=>ui[id]??=element(),createElement:element}
- const state={document,window:{addEventListener(){}},setTimeout(){},clearTimeout(){},AbortSignal,confirm:()=>true,
+ const state={admin,document,window:{addEventListener(){}},setTimeout(){},clearTimeout(){},AbortSignal,confirm:()=>true,
  async fetch(url,opts){
     assert.ok(url.startsWith('https://lrrzzznsdgclfdmdrsxp.supabase.co/'))
     const {action,payload}=JSON.parse(opts.body)
@@ -34,7 +34,7 @@ function dashboard(admin=true){
       calls.push([action,payload])
     }
     const row={id:'one',product:'<img>',store:'s',size:'1',unit:'gal',cents:325,day:'2026-12-18',upc:'123',source:'receipt'}
-    const data=action==='setup'?{admin,stores:[{id:'s',label:'Orlando'}]}:
+    const data=action==='setup'?{admin:state.admin,stores:[{id:'s',label:'Orlando'}]}:
       action==='queue'||action==='published'?[row,{...row,conditions:'member only'}]:action?true:{access_token:'fake'}
     return {ok:true,json:async()=>data}
  }}
@@ -45,7 +45,8 @@ function dashboard(admin=true){
 test('non-reviewer cannot load pending observations',async()=>{
  const {login,ui,calls}=dashboard(false)
  await login()
- assert.equal(ui.panel.hidden,true)
+ assert.equal(ui.controls.disabled,true)
+ assert.equal(ui.reviews.children[0].textContent,"Refresh access")
  assert.deepEqual(calls,[['setup',{}]])
 })
 test('only confirmed individual decisions send IDs and refresh; logout clears records',async()=>{
@@ -69,4 +70,21 @@ test('only confirmed individual decisions send IDs and refresh; logout clears re
  assert.equal(calls.at(-2)[0],'withdraw')
  ui.logout.onclick()
  assert.equal(ui.reviews.children.length,0)
+})
+test('email code sign-in waits for server-confirmed reviewer transfer',async()=>{
+ const {ui,state,calls}=dashboard(false)
+ ui.mode.value='queue';ui.method.value='email'
+ ui.method.onchange()
+ ui.email.value='example@example.org'
+ ui.otp.value='00000000'
+ await ui.login.onsubmit({preventDefault(){}})
+ assert.equal(ui.otp.value,'')
+ assert.equal(ui.controls.disabled,true)
+ const retry=ui.reviews.children[0]
+ await retry.onclick()
+ assert.equal(calls.at(-1)[0],'setup')
+ state.admin=true
+ await retry.onclick()
+ assert.equal(ui.controls.disabled,false)
+ assert.equal(calls.at(-1)[0],'queue')
 })
