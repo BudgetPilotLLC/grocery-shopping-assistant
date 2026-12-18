@@ -1,6 +1,8 @@
 # Florida price collection
 
-Use the PantryCents SQL Editor as project admin. The pilot covers publix-1721, walmart-2627 and walmart-5964 in Tampa. Confirm the location using public.stores.website_url. Accept only permitted in-store observations or redacted receipt facts. Never store photos, loyalty numbers or personal details. Use a 12-digit UPC-A as text. Record the entire package price in USD cents, not the unit price. Skip variable-weight items.
+The pilot includes 3 Tampa stores and 59 Orlando locations across Publix, Walmart, ALDI, Winn-Dixie and Sam's Club. Use Scan to choose the exact address. Review submissions in Manage prices. A location becomes searchable by UPC after a report is approved. Skip conditional offers including membership-only prices. ALDI identifiers use ZIP and street number because the [Orlando store listings](https://careers.aldi.us/employment/orlando-store-jobs/61/36699/6252001-4155751-4167060-4167147/4) provide street addresses. Check the [locator](https://www.aldi.us/store/aldi/pages/locator/l/fl/orlando) before approving.
+
+For manual entry use the PantryCents SQL Editor as project admin. Confirm the location using public.stores.website_url. Accept only permitted in-store observations or redacted receipt facts. Never store photos, loyalty numbers or personal details. Use a 12-digit UPC-A as text. Record the entire package price in USD cents, not the unit price. Skip variable-weight items.
 
 Replace the placeholders below before running. Use the actual observation time with UTC offset and an exclusive expiration no more than seven days later. Use the earlier advertised end when applicable. Enter every restriction in conditions. Only unconditional prices can be approved.
 
