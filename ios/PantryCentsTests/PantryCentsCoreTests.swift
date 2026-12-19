@@ -15,7 +15,88 @@ private final class TemporaryGatewayFailure: URLProtocol {
     override func stopLoading() {}
 }
 
+
+private final class OrlandoFeed: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let url = request.url!
+        let path = url.lastPathComponent
+        let body: String
+        switch path {
+        case "stores":
+            body = #"[{"provider_store_id":"publix-405","name":"Good Homes Plaza","banner":"Publix","zip":"34761"}]"#
+        case "fl_current_prices":
+            body = #"[{"store_key":"publix-405","banner":"Publix","zip":"34761","upc":"012345678905","product_name":"Milk","package_unit":"gal","source":"receipt","captured_at":"2026-12-18","expires_at":"2099-12-22T00:00:00Z","price":3.99,"package_qty":1}]"#
+        default:
+            body = #"{"products":[{"id":"123","name":"Milk","store":"Kroger","zip":"32818","data_source":"live","price_type":"promo","price":3.49,"package_desc":"1 gal"}]}"#
+        }
+        let ok = request.value(forHTTPHeaderField:"Authorization") == "Bearer test" &&
+            request.value(forHTTPHeaderField:"apikey") == "public" &&
+            (path == "grocery-search" || url.absoluteString.contains("34761"))
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: ok ? 200 : 403, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
 final class PantryCentsCoreTests: XCTestCase {
+    func testOrlandoStoreAndPromotionRequests() async throws {
+        let settings = URLSessionConfiguration.ephemeral
+        settings.protocolClasses = [OrlandoFeed.self]
+        let session = URLSession(configuration: settings)
+        defer { session.invalidateAndCancel() }
+        var auth = PantryAuthConfiguration.fromBundle()
+        auth.supabaseURL = PantryAuthConfiguration.defaultSupabaseURL
+        auth.supabaseAnonKey = "public"
+        let config = PantryBackendConfiguration(mode: .supabase, baseURL: "", token: "", signInProvider: .none)
+        let client = BackendClient(configuration: config, userAccessToken: "test", auth: auth, session: session)
+        let branches: [LocalBranch] = try await client.localRows("stores", zip: "32818")
+        let prices: [LocalPrice] = try await client.localRows("fl_current_prices", zip: "32818")
+        let branch = try XCTUnwrap(branches.first)
+        let milk = try XCTUnwrap(prices.first?.offer(at: branch, shoppingZIP: "32818"))
+        let search = try await client.searchProducts(query: "milk", stores: ["Kroger"], zip: "32818")
+        let offers = PricingEngine.liveCatalogOffers(from: search) + [milk]
+        let result = PricingEngine.analyze(text: "milk", catalog: offers, stores: ["Publix","Kroger"], zip: "32818")
+        XCTAssertEqual(result.splitTotal, 3.49)
+        XCTAssertEqual(result.items.first?.bestOffer?.offer.notes, "Advertised special")
+        XCTAssertEqual(result.storeTotals.last?.total, 3.99)
+    }
+
+    func testOnlyUnambiguousPairsAllowUnrelatedRepeatReview() {
+        let receipt = "MILK 3.99\nBLUEBERRY MUFFINS F 5.59\nCORN MUFFINS .00\nEGGS 4.99\nEGGS 0.00"
+        let rows = ScanDraft.lines(receipt)
+        XCTAssertFalse(ScanDraft.requiresBatchReview(receipt, rows: rows))
+        XCTAssertEqual(rows.map(\.deal), ["","bogo","free","bogo","free"])
+        for extra in ["\nCOUPON 0.50", "\nUNKNOWN 0.00", "\nDISCOUNT -1.00", "\nMILK 3.99\nMILK 0.00"] {
+            XCTAssertTrue(ScanDraft.requiresBatchReview(receipt + extra, rows: ScanDraft.lines(receipt + extra)))
+        }
+    }
+    func testOrlandoPriceFeedKeepsBranchesSeparate() throws {
+        XCTAssertEqual(LocalBranch.market("32818"), LocalBranch.market("34761"))
+        XCTAssertNotEqual(LocalBranch.market("32818"), LocalBranch.market("33602"))
+        XCTAssertNil(LocalBranch.market("328"))
+        let store = LocalBranch(provider_store_id: "publix-405", banner: "Publix", name: "Good Homes Plaza", zip: "34761")
+        let other = LocalBranch(provider_store_id: "publix-605", banner: "Publix", name: "Other", zip: "32839")
+        for source in ["receipt", "weekly_ad"] {
+            let row = LocalPrice(store_key: store.id, banner: store.banner, zip: store.zip, upc: "012345678905",
+                product_name: "Whole milk", package_unit: "gal", source: source, captured_at: "2026-12-18",
+                expires_at: "2026-12-21T00:00:00.123456+00:00", price: 3.99, package_qty: 1)
+            let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-19T10:00:00Z"))
+            XCTAssertNil(row.offer(at: other, shoppingZIP: "32818", now: now))
+            XCTAssertNil(row.offer(at: store, shoppingZIP: "33602", now: now))
+            XCTAssertNil(row.offer(at: store, shoppingZIP: "32818", now: .distantFuture))
+            var offer = try XCTUnwrap(row.offer(at: store, shoppingZIP: "32818", now: now))
+            XCTAssertTrue(offer.notes.contains(source == "receipt" ? "Verified price" : "Advertised special"))
+            offer.validUntil = .distantFuture
+            let basket = PricingEngine.analyze(text: "milk\nalmond milk", catalog: [offer], stores: ["Publix"], zip: "32818")
+            XCTAssertEqual(basket.splitTotal, 3.99)
+            XCTAssertEqual(basket.matchedCount, 1)
+            XCTAssertNil(basket.cheapestSingleStore)
+            XCTAssertNoThrow(try basket.comparisonBody(demo: false))
+        }
+    }
+
     func testCloudMergeKeepsBothDevicesAndIntentionalClears() {
         let milk = GroceryListEntry(text: "Milk")
         let bread = GroceryListEntry(text: "Bread")

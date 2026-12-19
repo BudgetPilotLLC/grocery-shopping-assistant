@@ -150,6 +150,20 @@ struct ScanDraft: Equatable, Identifiable {
         return hits.count == 1 ? hits.first!.key : ""
     }
 
+    // A free line only affects its pair when every zero amount is accounted for.
+    // Individual deal flags are still enforced by receipt_review on the server.
+    static func requiresBatchReview(_ text: String, rows: [ScanDraft]) -> Bool {
+        let free = rows.filter(\.freeLine).map(\.receiptKey).sorted()
+        guard !free.isEmpty else { return !allowsAutomaticSharing(text) }
+        let paired = rows.filter { $0.deal == "bogo" }.map(\.companion).sorted()
+        let zero = #"(?m)[ \t]+\$?0?\.00(?:[ \t]+F)?[ \t]*\r?$"#
+        guard free == paired, !rows.contains(where: { $0.deal == "possible" }),
+              let regex = try? NSRegularExpression(pattern: zero),
+              regex.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text)) == free.count
+        else { return true }
+        return !allowsAutomaticSharing(text.replacingOccurrences(of: zero, with: "", options: .regularExpression))
+    }
+
     static func allowsAutomaticSharing(_ text: String) -> Bool {
         let body = text.split(whereSeparator: \.isNewline).filter {
             $0.range(of: #"(?i)^\s*(?:total savings|your savings|you saved|savings summary|thank you for|rewards balance)\b"#, options: .regularExpression) == nil

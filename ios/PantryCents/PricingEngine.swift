@@ -2,7 +2,7 @@ import Foundation
 
 enum PricingEngine {
     static let defaultStores = ["Amazon", "Amazon Fresh", "Publix", "Aldi", "Sam's Club", "Kroger"]
-    static let liveOnlyStores = ["Kroger"]
+    static let liveOnlyStores = ["Publix", "Walmart", "ALDI", "Winn-Dixie", "Sam's Club", "Kroger"]
 
     private static let weightToOunces = [
         "oz": 1.0,
@@ -55,7 +55,7 @@ enum PricingEngine {
         // Pick the source before filtering stores so missing prices never fall back to demo data.
         let demo = catalog.allSatisfy(\.isSample)
         let allOffers = catalog.filter {
-            $0.isSample == demo && selectedStoreSet.contains($0.store)
+            ($0.validUntil ?? .distantFuture) > Date() && $0.isSample == demo && selectedStoreSet.contains($0.store)
                 && $0.price.isFinite && $0.price > 0
                 && zipMatches(offerZip: $0.zip, requestedZip: zip)
         }
@@ -130,7 +130,7 @@ enum PricingEngine {
             score += 0.25
         }
 
-        if offer.notes == "Live provider price" && !itemTokens.isSubset(of: offerTokens) && !loweredAliases.contains(loweredName) {
+        if (offer.notes == "Live provider price" || offer.notes == "Advertised special" || offer.provider == "pantrycents") && !itemTokens.isSubset(of: offerTokens) && !loweredAliases.contains(loweredName) {
             score = 0
         }
         let packageCount = packagesNeeded(item: item, offer: offer)
@@ -188,7 +188,7 @@ enum PricingEngine {
     static func liveCatalogOffers(from results: [ProductSearchResult]) -> [CatalogOffer] {
         var seen = Set<String>()
         return results.compactMap { result in
-            guard ["store_api", "live"].contains(result.dataSource),
+            guard ["store_api", "live", "promotion"].contains(result.dataSource),
                   let price = result.price,
                   price.isFinite, price > 0,
                   !result.zip.isEmpty, result.zip.lowercased() != "sample",
@@ -236,7 +236,7 @@ enum PricingEngine {
                 provider: result.provider,
                 lastUpdated: "",
                 zip: result.zip,
-                notes: "Live provider price"
+                notes: result.dataSource == "promotion" ? "Advertised special" : "Live provider price"
             )
         }
     }

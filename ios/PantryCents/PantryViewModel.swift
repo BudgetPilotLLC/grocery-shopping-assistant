@@ -6,7 +6,7 @@ final class PantryViewModel {
     var listEntries: [GroceryListEntry] {
         didSet {
             guard listEntries != oldValue else { return }
-            invalidateLivePrices()
+            if listEntries.activeNoteText != oldValue.activeNoteText { invalidateLivePrices() }
             guard let activeUserID else { return }
             guard !applyingSync else { return }
             cacheEdits(activeUserID)
@@ -16,6 +16,9 @@ final class PantryViewModel {
     var zipCode: String {
         didSet {
             guard zipCode != oldValue else { return }
+            branches = []
+            localPrices = []
+            preferred = UserDefaults.standard.dictionary(forKey: preferenceKey) as? [String:String] ?? [:]
             PantryStorage.saveZipCode(zipCode)
             invalidateLivePrices()
             analyze()
@@ -98,7 +101,7 @@ final class PantryViewModel {
         self.listEntries = listEntries
         self.zipCode = zipCode
         self.catalog = catalog
-        self.selectedStores = PantryStorage.loadSelectedStores(fallback: PricingEngine.defaultStores)
+        self.selectedStores = PantryStorage.loadSelectedStores(fallback: PricingEngine.defaultStores + PricingEngine.liveOnlyStores)
         self.backendConfiguration = PantryStorage.loadBackendConfiguration()
         self.lastAnalyzedAt = .now
         self.importStatus = nil
@@ -114,7 +117,11 @@ final class PantryViewModel {
 
     var availableStores: [String] {
         let catalogStores = Set(catalog.map(\.store))
-        if !isDemoPricing { return PricingEngine.liveOnlyStores }
+        if !isDemoPricing {
+            return PricingEngine.liveOnlyStores.filter { name in
+                name == "Kroger" || branches.contains { $0.banner == name }
+            }
+        }
         let preferredStores = PricingEngine.defaultStores.filter {
             catalogStores.contains($0)
         }
@@ -184,7 +191,7 @@ final class PantryViewModel {
     func productSearchResults(for query: String, limit: Int = 4) -> [ProductSearchResult] {
         let localResults = PricingEngine.searchProducts(
             query: query,
-            catalog: isDemoPricing ? catalog : [],
+            catalog: isDemoPricing ? catalog : localOffers,
             stores: selectedStoreList.isEmpty ? availableStores : selectedStoreList,
             zip: zipCode,
             limit: limit
@@ -194,7 +201,7 @@ final class PantryViewModel {
 
         var seen = Set<String>()
         let remote = isDemoPricing ? [] : remoteProductSearchResults.filter { $0.dataSource != "catalog" }
-        let merged = (remote + localResults).filter { result in
+        let merged = (localResults + remote).filter { result in
             let key = [
                 result.store.lowercased(),
                 result.name.lowercased(),
@@ -219,6 +226,7 @@ final class PantryViewModel {
         defer { isSearchingProducts = false }
 
         do {
+            guard backendConfiguration.mode != .supabase || selectedStoreList.contains("Kroger") else { remoteProductSearchResults = []; return }
             let results = try await backendClient.searchProducts(
                 query: normalizedQuery,
                 stores: selectedStoreList.isEmpty ? availableStores : selectedStoreList,
@@ -235,80 +243,134 @@ final class PantryViewModel {
         }
     }
 
+    private(set) var branches: [LocalBranch] = []
+    private var localPrices: [LocalPrice] = []
+    private var preferred = [String:String]()
+    private var preferenceKey: String { "PantryCents.branches." + (activeUserID ?? "") + "." + zipCode }
+    private var refreshID = UUID()
+    private var cached = [String:(Date,[ProductSearchResult])]()
+    var automaticPriceKey: String {
+        [listEntries.activeNoteText, zipCode, selectedStores.sorted().joined(separator: ","),
+         backendConfiguration.mode.rawValue, preferred.values.sorted().joined(separator: ",")].joined(separator: "|")
+    }
+
+    func chosenBranch(_ banner: String) -> LocalBranch? {
+        let options = branches.filter { $0.banner == banner }
+        return options.first { $0.id == preferred[banner] } ??
+            options.first { $0.zip == zipCode } ??
+            options.first { branch in localPrices.contains { $0.store_key == branch.id } } ?? options.first
+    }
+
+    func choose(_ branch: LocalBranch) {
+        preferred[branch.banner] = branch.id
+        UserDefaults.standard.set(preferred, forKey: preferenceKey)
+        invalidateLivePrices()
+        analyze()
+    }
+
+    private var localOffers: [CatalogOffer] {
+        guard backendConfiguration.mode == .supabase else { return [] }
+        let chosen = selectedStoreList.compactMap { chosenBranch($0) }
+        return localPrices.compactMap { row in
+            guard let branch = chosen.first(where: { $0.id == row.store_key }) else { return nil }
+            return row.offer(at: branch, shoppingZIP: zipCode)
+        }
+    }
+
     @MainActor
-    func refreshLivePrices(limitPerItem: Int = 8) async {
-        guard !isRefreshingLivePrices else { return }
-        guard backendConfiguration.isBackendReady else {
-            livePriceStatus = "Connect the backend in Settings."
-            return
+    func refreshLivePrices(limitPerItem: Int = 8, automatic: Bool = false) async {
+        let hosted = backendConfiguration.mode == .supabase
+        guard backendConfiguration.isBackendReady else { return }
+        let id = UUID()
+        refreshID = id
+        let key = automaticPriceKey
+        let user = activeUserID
+        func current() -> Bool {
+            !Task.isCancelled && refreshID == id && key == automaticPriceKey && activeUserID == user
         }
-
-        let stores = selectedStoreList.isEmpty ? availableStores : selectedStoreList
-        let normalizedZip = zipCode.trimmingCharacters(in: .whitespacesAndNewlines)
-        if stores.contains("Kroger"), normalizedZip.isEmpty {
-            livePriceStatus = "Enter a ZIP code for Kroger prices."
-            return
-        }
-
-        var seenQueries = Set<String>()
-        let queries: [String] = GroceryParser.parseNoteText(listEntries.activeNoteText).compactMap { item in
-            let query = normalizedProductSearchQuery(item.name)
-            guard !query.isEmpty, seenQueries.insert(query).inserted else { return nil }
-            return query
-        }
-        guard !queries.isEmpty else {
-            livePriceStatus = "Add an unchecked grocery item first."
-            return
-        }
-
-        let requestSignature = livePriceRequestSignature
-        let client = backendClient
-        var results: [ProductSearchResult] = []
-        var failedSearches = 0
-
         isRefreshingLivePrices = true
-        livePriceStatus = "Refreshing live prices..."
-        defer { isRefreshingLivePrices = false }
-
-        for query in queries {
-            guard !Task.isCancelled else { return }
+        defer { if refreshID == id { isRefreshingLivePrices = false } }
+        guard !hosted || zipCode.range(of: #"^[0-9]{5}$"#, options: .regularExpression) != nil else {
+            livePriceStatus = "Choose a shopping ZIP using the location icon on your list."
+            return
+        }
+        livePriceStatus = "Checking nearby prices…"
+        let client = backendClient
+        var localFailed = false
+        if hosted {
             do {
-                results += try await client.searchProducts(
-                    query: query,
-                    stores: stores,
-                    zip: normalizedZip,
-                    limit: limitPerItem
-                )
-            } catch {
-                guard !Task.isCancelled, requestSignature == livePriceRequestSignature else { return }
-                if results.isEmpty, case BackendClientError.serverMessage = error {
-                    invalidateLivePrices()
-                    analyze()
-                    livePriceStatus = error.localizedDescription
-                    return
+                let stores: [LocalBranch] = try await client.localRows("stores", zip: zipCode)
+                guard current() else { return }
+                branches = stores.sorted { a,b in
+                    if (a.zip == zipCode) != (b.zip == zipCode) { return a.zip == zipCode }
+                    return a.address < b.address
                 }
-                failedSearches += 1
+                let prices: [LocalPrice] = try await client.localRows("fl_current_prices", zip: zipCode)
+                guard current() else { return }
+                localPrices = prices
+            } catch {
+                guard current() else { return }
+                localFailed = true
+                localPrices = []
             }
         }
-
-        guard !Task.isCancelled, requestSignature == livePriceRequestSignature else {
-            livePriceStatus = "List or location changed. Refresh again."
-            return
-        }
-
-        liveCatalogOffers = PricingEngine.liveCatalogOffers(from: results)
-        lastLivePriceRefreshAt = liveCatalogOffers.isEmpty ? nil : .now
+        let stores = selectedStoreList
+        liveCatalogOffers = localOffers
         analyze()
-
-        if liveCatalogOffers.isEmpty {
-            livePriceStatus = failedSearches == queries.count
-                ? "Live price refresh failed."
-                : "No live prices found for this list."
-        } else if failedSearches > 0 {
-            livePriceStatus = "Some prices are missing. Refresh again to retry."
+        var seen = Set<String>()
+        let queries = GroceryParser.parseNoteText(listEntries.activeNoteText).compactMap { item -> String? in
+            let query = normalizedProductSearchQuery(item.name)
+            return !query.isEmpty && seen.insert(query).inserted ? query : nil
+        }
+        var results = [ProductSearchResult]()
+        var failed = false
+        var requests = 0
+        var unavailable = false
+        cached = cached.filter { Date().timeIntervalSince($0.value.0) < 300 }
+        if !hosted || stores.contains("Kroger") {
+            for query in queries {
+                guard current() else { return }
+                let cacheKey = zipCode + "|" + query
+                if hosted, (automatic || requests >= 15), let hit = cached[cacheKey] {
+                    results += hit.1
+                    continue
+                }
+                if hosted && (query.count < 2 || query.count > 100 || unavailable) { failed = true; continue }
+                if hosted && requests >= 15 {
+                    livePriceStatus = "Checking the rest of your list in a minute…"
+                    try? await Task.sleep(for: .seconds(61))
+                    guard current() else { return }
+                    requests = 0
+                }
+                requests += 1
+                do {
+                    let rows = try await client.searchProducts(query: query, stores: stores, zip: zipCode, limit: limitPerItem)
+                    guard current() else { return }
+                    if hosted { cached[cacheKey] = (.now, rows) }
+                    results += rows
+                    if !rows.isEmpty {
+                        liveCatalogOffers = localOffers + PricingEngine.liveCatalogOffers(from: results)
+                        analyze()
+                    }
+                } catch {
+                    guard current() else { return }
+                    failed = true
+                    if hosted { unavailable = true }
+                }
+            }
+        }
+        guard current() else { return }
+        liveCatalogOffers = localOffers + PricingEngine.liveCatalogOffers(from: results)
+        analyze()
+        lastLivePriceRefreshAt = liveCatalogOffers.isEmpty ? nil : .now
+        if localFailed || failed {
+            livePriceStatus = [localFailed ? "Local prices unavailable." : "", failed ? "Some live searches could not finish." : ""].filter { !$0.isEmpty }.joined(separator: " ")
+        } else if queries.isEmpty {
+            livePriceStatus = "Add an unchecked item to compare prices."
+        } else if analysis.matchedCount == 0 {
+            livePriceStatus = "No current prices match this list. Check your ZIP and store choices."
         } else {
-            let itemLabel = queries.count == 1 ? "item" : "items"
-            livePriceStatus = "Updated \(liveCatalogOffers.count) live offers for \(queries.count) \(itemLabel)."
+            livePriceStatus = "Priced \(analysis.matchedCount) of \(analysis.itemCount) items."
         }
     }
 
@@ -374,6 +436,7 @@ final class PantryViewModel {
         listEntries = cached
         cloudSnapshot = saved?.base ?? cached
         activeUserID = user
+        preferred = UserDefaults.standard.dictionary(forKey: preferenceKey) as? [String:String] ?? [:]
         backendAccessToken = authSession.accessToken
         analyze()
         _ = await syncCloud(authSession, configuration)
@@ -385,6 +448,10 @@ final class PantryViewModel {
         runningSync = nil
         isSyncing = false
         cloudSnapshot = nil
+        cached = [:]
+        localPrices = []
+        branches = []
+        preferred = [:]
         activeUserID = nil
         backendAccessToken = ""
         listEntries = []
@@ -535,6 +602,8 @@ final class PantryViewModel {
     }
 
     private func invalidateLivePrices() {
+        refreshID = UUID()
+        isRefreshingLivePrices = false
         remoteProductSearchResults = []
         liveCatalogOffers = []
         livePriceStatus = nil

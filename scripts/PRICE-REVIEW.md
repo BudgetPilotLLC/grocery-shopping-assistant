@@ -42,3 +42,7 @@ on the observation. New prices and uncertain cases stay in the normal queue.
 The Thursday 10 AM local Codex ad run also summarizes pending exceptions.
 It needs this computer awake and connected. Review promptly when possible
 because prices expire within seven days and may lapse before Thursday.
+
+### Receipt inbox routing
+
+Build 5 keeps free and paid BOGO lines in review. An unrelated line may qualify only when all zero amounts are paired and the receipt has no other discount flags. A server trigger resolves exact branch aliases or a barcode and matching package. It only hides the inbox line after the repeat check publishes a snapshot. A new product still needs a verified package and a reviewer-approved regular price before automatic repeats can start. The app reads the authenticated fl_current_prices view. Market-only ads never enter basket totals.

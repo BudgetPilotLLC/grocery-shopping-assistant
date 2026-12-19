@@ -341,7 +341,7 @@ struct ScanView: View {
             return
         }
         date = detected
-        await upload(rows, day: dayString, conditional: rows.contains(where: { $0.freeLine }) || !ScanDraft.allowsAutomaticSharing(text))
+        await upload(rows, day: dayString, conditional: ScanDraft.requiresBatchReview(text, rows: rows))
     }
 
     private func upload(_ rows: [ScanDraft], day: String, conditional: Bool) async {

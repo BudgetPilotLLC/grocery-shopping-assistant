@@ -186,6 +186,7 @@ struct CatalogOffer: Identifiable, Equatable {
     let lastUpdated: String
     let zip: String
     let notes: String
+    var validUntil: Date? = nil
 
     var pricePerServing: Double? {
         guard servings > 0 else { return nil }
@@ -299,7 +300,7 @@ struct ProductSearchResult: Identifiable, Equatable {
         self.url = offer.url
         self.zip = offer.zip
         self.score = score
-        self.dataSource = "catalog"
+        self.dataSource = offer.provider == "pantrycents" ? offer.notes : "catalog"
     }
 
     init(

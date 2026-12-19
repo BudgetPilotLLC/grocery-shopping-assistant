@@ -101,6 +101,14 @@ struct ContentView: View {
         .onChange(of: model.zipCode) { _, _ in
             model.analyze()
         }
+        .task(id: model.automaticPriceKey + (phase == .active ? "|active" : "|away")) {
+            guard phase == .active, model.backendConfiguration.mode == .supabase else { return }
+            try? await Task.sleep(for: .milliseconds(650))
+            while !Task.isCancelled {
+                await model.refreshLivePrices(automatic: true)
+                try? await Task.sleep(for: .seconds(300))
+            }
+        }
         .task(id: model.listEntries) {
             await saveCurrentListAfterDelay()
         }
@@ -684,6 +692,7 @@ private struct ListEditorView: View {
                     GroceryChecklist(
                         title: "Need",
                         entries: model.activeEntries,
+                        pricing: model.isDemoPricing ? nil : model,
                         emptyTitle: "List is clear",
                         emptyDetail: "Add an item above or import one from Shortcuts.",
                         onToggle: model.toggleListItem,
@@ -945,7 +954,7 @@ private struct ProductSearchProductRow: View {
 
     private var sourceDetail: String {
         if let price = match.price {
-            return [match.store, price.formatted(.currency(code: "USD"))]
+            return [match.store, match.provider == "pantrycents" ? match.dataSource : (match.dataSource == "promotion" ? "Special" : ""), price.formatted(.currency(code: "USD"))]
                 .filter { !$0.isEmpty }
                 .joined(separator: " - ")
         }
@@ -1059,6 +1068,7 @@ private struct ShoppingArea: View {
 private struct GroceryChecklist: View {
     let title: String
     let entries: [GroceryListEntry]
+    var pricing: PantryViewModel? = nil
     let emptyTitle: String
     let emptyDetail: String
     let onToggle: (GroceryListEntry) -> Void
@@ -1084,7 +1094,7 @@ private struct GroceryChecklist: View {
                     VStack(spacing: 0) {
                         ForEach(entries.indices, id: \.self) { index in
                             let entry = entries[index]
-                            GroceryChecklistRow(entry: entry) {
+                            GroceryChecklistRow(entry: entry, pricing: pricing) {
                                 onToggle(entry)
                             } onEdit: {
                                 onEdit(entry)
@@ -1111,6 +1121,7 @@ private struct GroceryChecklist: View {
 
 private struct GroceryChecklistRow: View {
     let entry: GroceryListEntry
+    let pricing: PantryViewModel?
     let onToggle: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
@@ -1127,14 +1138,27 @@ private struct GroceryChecklistRow: View {
             .buttonStyle(.plain)
             .accessibilityLabel(entry.isChecked ? "Mark item needed" : "Mark item checked")
 
-            Text(entry.text)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(entry.text)
                 .font(.body)
                 .foregroundStyle(entry.isChecked ? .secondary : .primary)
                 .strikethrough(entry.isChecked, color: .secondary)
                 .lineLimit(2)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onToggle)
+                if let pricing {
+                    if let match = pricing.analysis.items.first(where: { $0.item.line == entry.text })?.bestOffer {
+                        Text("\(match.totalPrice.formattedCurrency) · \(match.offer.store)")
+                            .font(.caption.bold()).foregroundStyle(Color.pantryGreen)
+                        Text(match.offer.notes).font(.caption2).foregroundStyle(.secondary)
+                    } else {
+                        Text(pricing.zipCode.isEmpty ? "Choose a ZIP for prices" :
+                            (pricing.isRefreshingLivePrices ? "Checking prices…" : "Price unavailable"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onToggle)
 
             Button(action: onEdit) {
                 Image(systemName: "pencil")
@@ -1340,6 +1364,43 @@ private struct StorePlansView: View {
         ScrollView {
             VStack(spacing: 16) {
                 StoreTogglePanel(model: model)
+                if !model.isDemoPricing {
+                    if model.branches.isEmpty {
+                        Text(model.zipCode.isEmpty ? "Choose a shopping ZIP on your list to find stores." :
+                            (model.isRefreshingLivePrices ? "Finding stores…" : "No local branches loaded for this ZIP. Kroger availability varies."))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text("Shopping locations").font(.headline)
+                            Text("Your ZIP comes first. Tap an address to switch branches in this market.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                            ForEach(model.selectedStoreList, id: \.self) { banner in
+                                if let current = model.chosenBranch(banner) {
+                                    Menu {
+                                        ForEach(model.branches.filter { $0.banner == banner }) { branch in
+                                            Button { model.choose(branch) } label: {
+                                                if branch == current { Label(branch.address, systemImage: "checkmark") }
+                                                else { Text(branch.address) }
+                                            }
+                                        }
+                                    } label: {
+                                        HStack {
+                                            VStack(alignment: .leading) {
+                                                Text(banner).font(.subheadline.bold())
+                                                Text(current.address).font(.caption).foregroundStyle(.secondary)
+                                            }
+                                            Spacer()
+                                            Image(systemName: "chevron.up.chevron.down")
+                                        }.multilineTextAlignment(.leading)
+                                    }
+                                }
+                            }
+                            if model.selectedStoreList.contains("Kroger") {
+                                Text("Kroger checks its own availability by ZIP.").font(.caption)
+                            }
+                        }.panelStyle()
+                    }
+                }
 
                 LazyVStack(spacing: 12) {
                     ForEach(model.analysis.storeTotals) { plan in
@@ -1379,7 +1440,7 @@ private struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
 
-                    Text("Lists sync through Supabase. Live pricing supports Kroger when available. Demo uses sample prices only.")
+                    Text("Lists sync through Supabase. Local prices update as you edit your list. Coverage varies by store. Demo uses sample prices only.")
                         .font(.footnote)
 
                 }
@@ -1388,7 +1449,7 @@ private struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     SectionHeader(title: model.isDemoPricing ? "Demo catalog" : "Live pricing", systemImage: "shippingbox")
                     if model.isDemoPricing { SettingStatusRow(title: "Products", value: "\(model.catalog.count)") }
-                    else { SettingStatusRow(title: "Retailer", value: "Kroger") }
+                    else { SettingStatusRow(title: "Local branches", value: String(model.branches.count)) }
                     SettingStatusRow(title: "Stores", value: "\(model.availableStores.count)")
                     SettingStatusRow(title: "Mode", value: model.backendConfiguration.mode.label)
                 }
@@ -1573,7 +1634,7 @@ private enum AppInformationPage: String, CaseIterable, Identifiable {
         case .privacy:
             [
                 .init(title: "Your account and list", body: "Edge Business Ventures LLC operates PantryCents. When you register or sign in, Supabase processes your email, password or verification code and account ID to authenticate you and recover access. We use your account ID to sync list text, item order, checked status and update times between devices. Keep sensitive details out of grocery entries."),
-                .init(title: "Local storage and live prices", body: "Apple and Google can authenticate you through Supabase. If you choose Use my location, Apple resolves your location to a nearby ZIP. We keep only the shopping ZIP you confirm. The app keeps list data, session information and shopping preferences on your device. When you use live pricing, Supabase processes grocery searches, your shopping ZIP and store selection. We send the ZIP to Kroger to locate a store and product terms and a store identifier to find offers. We do not send your account email to Kroger for these searches. Supabase can also process basket items and offers to calculate totals."),
+                .init(title: "Local storage and live prices", body: "Apple and Google can authenticate you through Supabase. If you choose Use my location, Apple resolves your location to a nearby ZIP. We keep only the shopping ZIP you confirm. The app keeps list data, session information and shopping preferences on your device. In live mode, adding items or changing your area or stores automatically checks prices through Supabase. We send the ZIP to Kroger to locate a store and product terms and a store identifier to find offers. We do not send your account email to Kroger for these searches. Supabase can also process basket items and offers to calculate totals."),
                 .init(title: "Scans and optional price sharing", body: "Photos and full receipt images stay on your device. Receipt photos are processed locally. Adding a product to your list syncs its name. A UPC lookup sends the code to Supabase, including in Demo. Each receipt upload adds recognized groceries to your synced list and shares eligible prices. Choose Scan privately instead to add groceries without sharing prices. Shared purchase details can include product names, prices, store, date, source, promotion details, barcodes and package sizes. Incomplete items and possible promotions go to a private review queue. Approved prices may be shown to other users. Supabase authenticates submissions and keeps a separate daily submission count until account deletion. Shared price records and product matches are stored separately from your account and can remain after deletion. Keep personal and payment details out of scans. Contact support with the store, date and product to request a correction."),
                 .init(title: "Your choices", body: "Choose Demo in Settings to use sample prices. This stops new live price searches but does not turn off account sync. You can change your ZIP, edit your list, sign out and choose whether to share a list or follow a store link. Anyone you share a list with may keep a copy."),
                 .init(title: "Security and diagnostics", body: "We use HTTPS and account access controls to protect cloud lists. Supabase may log IP addresses, request URLs including search terms and ZIP codes, timestamps and errors for security and troubleshooting. GitHub Pages logs visitor IP addresses for site security. Apple handles TestFlight distribution and may share tester details, usage, crashes and feedback you submit, including screenshots, with us to improve the beta."),
@@ -1730,15 +1791,15 @@ private struct SummaryStrip: View {
         } else if demo {
             Label("Demo prices only · Sample catalog", systemImage: "info.circle")
         } else if analysis.matchedCount == 0 {
-            Text(analysis.zip.isEmpty ? "Tap the location icon on your list to choose a ZIP." : "Use Refresh in Compare to check Kroger prices.").font(.footnote)
+            Text(analysis.zip.isEmpty ? "Tap the location icon on your list to choose a ZIP." : "Prices update automatically. No matches yet.").font(.footnote)
         }
         if analysis.matchedCount > 0 {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                 let partial = analysis.matchedCount < analysis.itemCount
-                MetricTile(title: partial ? "Partial subtotal" : (demo ? "Split basket" : "Kroger estimate"),
+                MetricTile(title: partial ? "Partial subtotal" : (demo ? "Split basket" : "Basket estimate"),
                            value: analysis.splitTotal.formattedCurrency)
                 MetricTile(title: "Matched", value: "\(analysis.matchedCount) / \(analysis.itemCount)")
-                if demo {
+                if demo || analysis.cheapestSingleStore != nil {
                     MetricTile(title: "Single store",
                                value: analysis.cheapestSingleStore.map { "\($0.total.formattedCurrency) \($0.store)" } ?? "—")
                     if let average = analysis.averagePricePerServing {
@@ -1747,9 +1808,10 @@ private struct SummaryStrip: View {
                 }
             }
             if !demo {
-                Text("Kroger only · Prices may include promotions. Confirm at checkout.")
+                Text("Only matched items are included. Confirm promotions at checkout.")
                     .font(.footnote).foregroundStyle(.secondary)
-            } else if let savings = analysis.splitSavings {
+            }
+            if let savings = analysis.splitSavings {
                 Text(savings > 0 ? "Save \(savings.formattedCurrency) by splitting the basket" : "One store matches the split price")
                     .font(.subheadline.weight(.semibold))
             } else if analysis.matchedCount > 0 {
@@ -1784,7 +1846,7 @@ private struct StoreTogglePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: model.isDemoPricing ? "Demo stores" : "Live store", systemImage: "slider.horizontal.3")
+            SectionHeader(title: model.isDemoPricing ? "Demo stores" : "Stores to compare", systemImage: "slider.horizontal.3")
 
             if model.availableStores.count == 1, let store = model.availableStores.first {
                 Label(store, systemImage: "checkmark.circle.fill")
@@ -1845,7 +1907,7 @@ private struct ItemMatchCard: View {
                             .foregroundStyle(.primary)
                     }
                 } else {
-                    Text("Unpriced")
+                    Text("Price unavailable")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.red)
                 }
@@ -1867,6 +1929,7 @@ private struct ItemMatchCard: View {
                         }
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        if bestOffer.offer.notes != "Live provider price" && !bestOffer.offer.isSample { Text(bestOffer.offer.notes).font(.caption).foregroundStyle(.secondary) }
                         if bestOffer.packageCount > 1 {
                             Text("\(bestOffer.packageCount) packages")
                                 .font(.caption)
@@ -1954,9 +2017,10 @@ private struct StorePlanCard: View {
             } else {
                 ForEach(plan.items) { item in
                     HStack(spacing: 8) {
-                        Text(item.itemName.capitalized)
-                            .font(.subheadline)
-                            .lineLimit(1)
+                        VStack(alignment: .leading) {
+                            Text(item.itemName.capitalized).font(.subheadline)
+                            if !item.match.offer.isSample { Text(item.match.offer.notes).font(.caption).foregroundStyle(.secondary) }
+                        }
                         Spacer()
                         Text(item.match.totalPrice.formattedCurrency)
                             .font(.subheadline.weight(.semibold))

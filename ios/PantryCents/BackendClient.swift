@@ -199,6 +199,7 @@ private struct ServerProductSearchResult: Decodable {
     let zip: String?
     let score: Double?
     let dataSource: String?
+    let priceType: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -216,6 +217,7 @@ private struct ServerProductSearchResult: Decodable {
         case zip
         case score
         case dataSource = "data_source"
+        case priceType = "price_type"
     }
 
     var productSearchResult: ProductSearchResult? {
@@ -237,11 +239,71 @@ private struct ServerProductSearchResult: Decodable {
             url: url ?? "",
             zip: zip ?? "",
             score: score ?? 0,
-            dataSource: dataSource ?? "store_api"
+            dataSource: priceType == "promo" && dataSource == "live" ? "promotion" : (dataSource ?? "store_api")
         )
     }
 }
 
 private struct ErrorResponse: Decodable {
     let error: String
+}
+
+struct LocalBranch: Decodable, Equatable, Identifiable {
+    let provider_store_id, banner, name, zip: String
+    var id: String { provider_store_id }
+    var address: String { name + " · " + zip }
+
+    static func market(_ zip: String) -> String? {
+        guard zip.range(of: #"^[0-9]{5}$"#, options: .regularExpression) != nil else { return nil }
+        if zip.hasPrefix("328") || ["34761","34734","34787","32703","32789","32792"].contains(zip) {
+            return "(zip.like.328*,zip.eq.34761)"
+        }
+        if zip.hasPrefix("336") { return "(zip.like.336*)" }
+        return nil
+    }
+}
+
+struct LocalPrice: Decodable {
+    let store_key, banner, zip, upc, product_name, package_unit, source, captured_at, expires_at: String
+    let price, package_qty: Double
+
+    func offer(at branch: LocalBranch, shoppingZIP: String, now: Date = .now) -> CatalogOffer? {
+        let iso = ISO8601DateFormatter()
+        let simple = iso.date(from: expires_at)
+        iso.formatOptions.insert(.withFractionalSeconds)
+        guard let expiry = simple ?? iso.date(from: expires_at), expiry > now,
+              store_key == branch.id, banner == branch.banner, zip == branch.zip,
+              let market = LocalBranch.market(shoppingZIP), market == LocalBranch.market(zip),
+              price > 0, package_qty > 0, ["weekly_ad","receipt","shelf"].contains(source) else { return nil }
+        let label = source == "weekly_ad" ? "Advertised special" : "Verified price"
+        return CatalogOffer(store: banner, product: product_name, category: "", aliases: [product_name],
+            sizeQuantity: package_unit == "ml" ? package_qty / 29.5735295625 : (package_unit == "l" ? package_qty * 1000 / 29.5735295625 : package_qty),
+            sizeUnit: ["fl oz","ml","l"].contains(package_unit) ? "fl_oz" : package_unit,
+            packageDescription: "\(package_qty.formatted()) \(package_unit)", price: price, servings: 0,
+            url: "", affiliateURL: "", storeProductID: store_key + ":" + upc, provider: "pantrycents",
+            lastUpdated: captured_at, zip: shoppingZIP, notes: label + " · " + branch.address, validUntil: expiry)
+    }
+}
+
+extension BackendClient {
+    func localRows<T: Decodable>(_ table: String, zip: String) async throws -> [T] {
+        guard let market = LocalBranch.market(zip) else { return [] }
+        guard configuration.mode == .supabase, let root = auth.supabaseURL,
+              !userAccessToken.isEmpty else { throw BackendClientError.missingBaseURL }
+        var parts = URLComponents(url: root.appendingPathComponent("rest/v1/" + table), resolvingAgainstBaseURL: false)!
+        var params = [URLQueryItem(name: "or", value: market)]
+        if table == "stores" {
+            params += [.init(name: "provider", value: "eq.pantrycents"), .init(name: "region", value: "eq.FL"),
+                       .init(name: "select", value: "provider_store_id,banner,name,zip")]
+        } else {
+            params.append(.init(name: "order", value: "captured_at.desc,store_key,upc"))
+        }
+        parts.queryItems = params
+        var request = URLRequest(url: parts.url!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+        request.setValue(auth.supabaseAnonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer " + userAccessToken, forHTTPHeaderField: "Authorization")
+        let (data,response) = try await session.data(for: request)
+        try validate(response: response, data: data)
+        return try JSONDecoder().decode([T].self, from: data)
+    }
 }

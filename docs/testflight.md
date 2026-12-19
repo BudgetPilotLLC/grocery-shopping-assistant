@@ -50,7 +50,7 @@ In Scan, choose Scan privately instead to add groceries without submitting price
 Beta description
 
 Plan a shopping list, sync it across devices and estimate your grocery bill.
-Check supported Kroger prices by ZIP or explore sample store comparisons in Demo.
+Use the location icon to set ZIP 32818. On Stores, verify the five Orlando chains and the Kroger lookup. Choose Good Homes Plaza under Publix. Add milk and eggs and check that prices refresh automatically. Verify missing prices stay unavailable, then switch branches and confirm that the previous branch’s prices disappear. Demo uses sample prices only.
 Scan barcodes and receipts on your iPhone. Optional price sharing supports
 a limited Florida pilot. Community prices may need review before appearing.
 
