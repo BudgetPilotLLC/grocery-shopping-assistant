@@ -16,6 +16,23 @@ private final class TemporaryGatewayFailure: URLProtocol {
 }
 
 final class PantryCentsCoreTests: XCTestCase {
+    func testAutomaticCloudSaveRequiresOwnLoadedAndChangedList() {
+        let list = [GroceryListEntry(text: "milk")]
+        XCTAssertFalse(CloudListSavePolicy.shouldSave(owner: "a", session: "a", snapshot: nil, current: list))
+        XCTAssertFalse(CloudListSavePolicy.shouldSave(owner: "a", session: "b", snapshot: list, current: []))
+        XCTAssertFalse(CloudListSavePolicy.shouldSave(owner: "a", session: "a", snapshot: list, current: list))
+        XCTAssertTrue(CloudListSavePolicy.shouldSave(owner: "a", session: "a", snapshot: list, current: []))
+        XCTAssertTrue(CloudListSavePolicy.shouldSave(owner: "a", session: "a", snapshot: [], current: list))
+    }
+
+    func testDuplicateSignupErrors() throws {
+        for code in ["email_exists", "user_already_exists", "email_not_confirmed", "over_email_send_rate_limit"] {
+            let data = try JSONEncoder().encode(["error_code": code])
+            let error = try JSONDecoder().decode(SupabaseAuthError.self, from: data)
+            XCTAssertEqual(error.isDuplicateEmail, code.hasSuffix("_exists"))
+        }
+    }
+
     func testReceiptPhotoRecognition() throws {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 250)).image { canvas in
             UIColor.white.setFill()
@@ -45,6 +62,78 @@ final class PantryCentsCoreTests: XCTestCase {
         }
         let code = try ScanReader.recognize([image], receipt: false)
         XCTAssertEqual(ScanDraft.upc(code), "036000291452")
+    }
+
+    func testReceiptEndAndAddressVariants() {
+        let labels = ["a":"Publix \u{b7} Orlando, 5265 S John Young Pkwy 32839"]
+        let header = "PUBLIX\n5265 South John Young Parkway"
+        XCTAssertEqual(ScanDraft.branch(header, labels: labels), "a")
+        XCTAssertEqual(ScanDraft.branch(header + " FL 32818", labels: labels), "")
+        XCTAssertEqual(ScanDraft.branch(header, labels: labels.merging(["b":labels["a"]!]) { a,_ in a }), "")
+        let receipt = "MILK 3.00\nEGGS\n2.50\nSUB-TOTAL 5.50\nTHANK YOU 5.50"
+        XCTAssertEqual(ScanDraft.lines(receipt).map(\.product), ["MILK","EGGS"])
+        XCTAssertTrue(ScanDraft.allowsAutomaticSharing(receipt))
+        XCTAssertFalse(ScanDraft.allowsAutomaticSharing(receipt + "\nCOUPON 0.50"))
+    }
+
+    func testFreeCompanionAndSavingsFooter() throws {
+        let rows = ScanDraft.lines("BLUEBERRY MUFFINS F 5.59\nCORN MUFFINS F $0.00\nMILK 3.99\nTOTAL 9.58")
+        XCTAssertEqual(rows.map(\.deal), ["bogo","free",""])
+        XCTAssertEqual(rows[1].matchingItem?["cents"] as? Int, 0)
+        XCTAssertNil(rows[1].cents)
+        XCTAssertTrue(ScanDraft.allowsAutomaticSharing("MILK 3.99\nTOTAL SAVINGS 0.99\nTHANK YOU FOR SHOPPING"))
+        XCTAssertFalse(ScanDraft.allowsAutomaticSharing("CORN MUFFINS 0.00"))
+        XCTAssertEqual(ScanDraft.lines("MILK 3.99\nCOUPON -0.50\nEGGS 3.50").map(\.deal), ["possible",""])
+    }
+
+    func testReceiptOptInCannotTransferBetweenAccounts() {
+        let capture = ScanAuthorization(user: "first", automatic: true)
+        XCTAssertTrue(capture.permitsSharing(activeUser: "first", enabled: true))
+        XCTAssertFalse(capture.permitsSharing(activeUser: "second", enabled: true))
+        XCTAssertFalse(capture.permitsSharing(activeUser: nil, enabled: true))
+        XCTAssertFalse(capture.permitsSharing(activeUser: "first", enabled: false))
+        XCTAssertFalse(ScanAuthorization(user: "first", automatic: false).permitsSharing(activeUser: "first", enabled: true))
+    }
+
+    func testReceiptMetadataDoesNotEnterEitherSubmissionPath() {
+        var item = ScanDraft(product: "Milk", price: "3.49", barcode: "036000291452", size: "1", unit: "gal", receipt: true)
+        XCTAssertNotNil(item.contribution(store: "publix-405", day: "2026-12-14", consent: true))
+        XCTAssertNotNil(item.matchingItem)
+        for name in ["CUSTOMER JANE DOE", "name@example.com", "CARD 1234", "555-123-4567", "MEMBER ID", "ADDRESS 12 MAIN"] {
+            item.product = name
+            XCTAssertNil(item.matchingItem)
+            XCTAssertNil(item.contribution(store: "publix-405", day: "2026-12-14", consent: true))
+            item.product = "Milk"
+            item.companion = name
+            XCTAssertNil(item.matchingItem)
+            item.companion = ""
+        }
+    }
+
+    func testPublixPairs() {
+        let rows = ScanDraft.lines("BLUEBERRY MUFFINS F 5.59\nCORN MUFFINS .00\nGM CTC CRL GS F 8.99\nGM CTC CRL GS 0.00\nPILLS GRANDS SOUTHERN 20C F 6.29\nPILLS GRANDS SOUTHERN 20C F 0.00\nNESTLE MINI CHOC CHIP 5.07\nPRETZELS PEANUTBUTTER PBX F 5.99\nPUBLIX MILK RF GREEN GA F 3.99")
+        XCTAssertEqual(rows.count, 9)
+        XCTAssertEqual(rows.filter { $0.deal == "bogo" }.map(\.companion), ["CORN MUFFINS","GM CTC CRL GS","PILLS GRANDS SOUTHERN 20C"])
+        XCTAssertEqual(rows.compactMap(\.cents).reduce(0,+), 3592)
+        XCTAssertEqual(rows.filter { $0.deal == "bogo" }.compactMap(\.cents).reduce(0,+), 2087)
+        XCTAssertEqual(ScanDraft.lines("MILK 3.99\nTEA 0.00").first?.deal, "")
+    }
+
+    func testPrivateMatching() throws {
+        let rows = ScanDraft.lines("PUBLIX MILK 4.29\nEGGS 12 CT 2.50\nTOTAL 6.79")
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(rows.first?.matchingItem?["cents"] as? Int, 429)
+        XCTAssertEqual(rows.last?.matchingItem?["pack"] as? String, "12 ct")
+        XCTAssertNil(ScanDraft(product: "Customer 23456789", price: "2.00", receipt: true).matchingItem)
+    }
+
+    func testGoodHomesPlaza() {
+        let stores = ["publix-405":"Publix \u{b7} Ocoee, 8863 W Colonial Dr 34761"]
+        for receipt in ["Publix 8863 West Colonial Drive Ocoee FL 34761", "PUBLIX\nGOOD HOMES PLAZA", "Publix Store #0405 34761"] {
+            XCTAssertEqual(ScanDraft.branch(receipt, labels: stores), "publix-405")
+        }
+        XCTAssertEqual(ScanDraft.branch("Publix 34761", labels: stores), "")
+        XCTAssertEqual(ScanDraft.branch("Publix Good Homes Plaza 32818", labels: stores), "")
     }
 
     func testReceiptAutofill() throws {

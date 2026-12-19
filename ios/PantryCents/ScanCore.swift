@@ -2,6 +2,15 @@ import UIKit
 import Vision
 import Foundation
 
+struct ScanAuthorization: Equatable {
+    let user: String
+    let automatic: Bool
+
+    func permitsSharing(activeUser: String?, enabled: Bool) -> Bool {
+        !user.isEmpty && activeUser == user && automatic && enabled
+    }
+}
+
 struct ScanDraft: Equatable, Identifiable {
     let id = UUID()
     var product = ""
@@ -10,6 +19,9 @@ struct ScanDraft: Equatable, Identifiable {
     var size = ""
     var unit = "ct"
     var receipt = false
+    var deal = ""
+    var companion = ""
+    var freeLine: Bool { receipt && ["0.00", ".00"].contains(price) }
 
     static func upc(_ input: String) -> String? {
         let raw = input.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "-", with: "")
@@ -20,11 +32,22 @@ struct ScanDraft: Equatable, Identifiable {
         return sum % 10 == 0 ? code : nil
     }
 
+    var receiptKey: String {
+        product.uppercased().replacingOccurrences(of: #" +F$"#, with: "", options: .regularExpression)
+    }
+
     static func lines(_ text: String) -> [ScanDraft] {
         var rows = [ScanDraft]()
         var previous = ""
         for raw in text.split(whereSeparator: \.isNewline) {
             var row = raw.trimmingCharacters(in: .whitespaces)
+            row = row.replacingOccurrences(of: #"(?i)\s+\$?\.00(?:\s+F)?$"#, with: " 0.00", options: .regularExpression)
+            if row.range(of: #"(?i)^(sub[\s-]*total|grand total|total|amount due|balance due)\b"#, options: .regularExpression) != nil { break }
+            if row.range(of: #"(?i)^(?:bogo|buy\s+one|coupon|discount|promo|you saved|savings?|store coupon|digital coupon)\b|[-−]\s*\$?\d+\.\d{2}|\d+\.\d{2}\s*-$"#, options: .regularExpression) != nil {
+                if !rows.isEmpty && rows[rows.count-1].deal.isEmpty { rows[rows.count-1].deal = "possible" }
+                previous = ""
+                continue
+            }
             if row.wholeMatch(of: #/\$?[0-9]{1,4}\.[0-9]{2}(?:\s*[A-Za-z])?/#) != nil,
                !previous.isEmpty { row = previous + " " + row }
             previous = ""
@@ -33,8 +56,7 @@ struct ScanDraft: Equatable, Identifiable {
                 continue
             }
             var name = String(match.1)
-            guard name.range(of: #"(?i)\b(sub\s*total|total|balance|cash|change|tax|savings?|coupon|discount|debit|credit|visa|card|tender|mastercard|amex|payment|refund|ebt|due|loyalty|member|rewards?|phone|auth|account|void|bogo|deposit|tips?|fee|return|receipt|register|cashier|store|address|date|order|transaction|weight|qty|each|for)\b|@|[%*/:]|\d+\.\d{2}\b(?!\s*(?:oz|fl oz|lb|gal|kg|g|ml|l)\b)|-\s*$|\b\d+\s*[xX]\s*\d+|^\s*\d+\s*[xX]\b|(?:^|\s)-\s*\d"#, options: .regularExpression) == nil,
-                  match.2 != "0.00" else { continue }
+            guard name.range(of: #"(?i)\b(sub\s*total|total|balance|cash|change|tax|savings?|coupon|discount|debit|credit|visa|card|tender|mastercard|amex|payment|refund|ebt|due|loyalty|member|rewards?|phone|auth|account|void|bogo|deposit|tips?|fee|return|receipt|register|cashier|store|address|date|order|transaction|weight|qty|each|for)\b|@|[%*/:]|\d+\.\d{2}\b(?!\s*(?:oz|fl oz|lb|gal|kg|g|ml|l)\b)|-\s*$|\b\d+\s*[xX]\s*\d+|^\s*\d+\s*[xX]\b|(?:^|\s)-\s*\d"#, options: .regularExpression) == nil else { continue }
             var code = ""
             if let found = name.firstMatch(of: #/\b[0-9]{12,13}\b/#) {
                 guard let checked = upc(String(found.output)) else { continue }
@@ -52,8 +74,25 @@ struct ScanDraft: Equatable, Identifiable {
             }
             name = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             guard name.contains(where: \.isLetter), name.count <= 120 else { continue }
+            let free = match.2 == "0.00"
             rows.append(ScanDraft(product: name, price: String(match.2), barcode: code,
-                                  size: size, unit: unit, receipt: true))
+                                  size: size, unit: unit, receipt: true, deal: free ? "free" : ""))
+        }
+        // Pair only within the current receipt. Prefer the same item, never reuse a paid line.
+        var used = Set<Int>()
+        for i in rows.indices where rows[i].freeLine {
+            let key = rows[i].receiptKey
+            let paid = rows.indices.filter { !used.contains($0) && rows[$0].cents != nil &&
+                (rows[i].barcode.isEmpty || rows[$0].barcode.isEmpty || rows[i].barcode == rows[$0].barcode) &&
+                (rows[i].size.isEmpty || rows[$0].size.isEmpty ||
+                    (rows[i].size == rows[$0].size && rows[i].unit == rows[$0].unit)) }
+            let exact = paid.filter { rows[$0].receiptKey == key }
+            let matches = exact.isEmpty && key.hasSuffix(" MUFFINS") ?
+                paid.filter { rows[$0].receiptKey.hasSuffix(" MUFFINS") } : exact
+            guard matches.count == 1, let j = matches.first else { continue }
+            used.insert(j)
+            rows[j].deal = "bogo"
+            rows[j].companion = key
         }
         return rows
     }
@@ -72,15 +111,50 @@ struct ScanDraft: Equatable, Identifiable {
     }
 
     static func branch(_ text: String, labels: [String:String]) -> String {
-        let clean = { (s:String) in s.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") }
+        let aliases = ["parkway":"pkwy","road":"rd","drive":"dr","avenue":"ave","street":"st",
+                       "boulevard":"blvd","place":"pl","highway":"hwy","east":"e","west":"w",
+                       "north":"n","south":"s","trail":"trl","lane":"ln","circle":"cir"]
+        func clean(_ input: String) -> String {
+            input.lowercased().replacingOccurrences(of: "'", with: "").replacingOccurrences(of: "\u{2019}", with: "")
+                .replacingOccurrences(of: "wal-mart", with: "walmart")
+                .split { !$0.isLetter && !$0.isNumber }.map { aliases[String($0)] ?? String($0) }.joined(separator: " ")
+        }
         let body = " " + clean(text) + " "
-        let hits = labels.filter { _, label in
-            let parts = label.components(separatedBy: " · Orlando, ")
-            guard parts.count == 2, let zip = parts[1].split(separator: " ").last, zip.count == 5 else { return false }
-            let street = clean(String(parts[1].dropLast(6)))
-            return street.count > 5 && [clean(parts[0]), street, String(zip)].allSatisfy { body.contains(" " + $0 + " ") }
+        let zips = Set(text.matches(of: #/\b3[2-4][0-9]{3}\b/#).map { String($0.output) })
+        let hits = labels.filter { key, label in
+            let parts = label.components(separatedBy: " \u{b7} ")
+            guard parts.count == 2, let comma = parts[1].firstIndex(of: ","),
+                  let zip = parts[1].split(separator: " ").last, zip.count == 5,
+                  zips.isEmpty || zips == [String(zip)],
+                  body.contains(" " + clean(parts[0]) + " ") else { return false }
+            let street = clean(String(parts[1][parts[1].index(after: comma)...].dropLast(6)))
+            if street.count > 5 && body.contains(" " + street + " ") { return true }
+            guard key == "publix-405" else { return false }
+            return body.contains(" good homes plaza ") ||
+                (zips.contains("34761") && text.range(of: #"(?i)\b(?:publix|store)\s*#\s*0?405\b"#, options: .regularExpression) != nil)
         }
         return hits.count == 1 ? hits.first!.key : ""
+    }
+
+    static func allowsAutomaticSharing(_ text: String) -> Bool {
+        let body = text.split(whereSeparator: \.isNewline).filter {
+            $0.range(of: #"(?i)^\s*(?:total savings|your savings|you saved|savings summary|thank you for|rewards balance)\b"#, options: .regularExpression) == nil
+        }.joined(separator: "\n")
+        return body.range(of: #"(?i)\b(coupons?|discounts?|savings?|rewards?|loyalty|member|bogo|void|returns?|refund|promo|sale|qty|each|weight)\b|\b\d+\s+for\b|\s\$?0?\.00\b|@|%|[-−]\s*\$?\d+\.\d\d|\d+\.\d\d\s*-|\b\d+\s*[xX]\b"#, options: .regularExpression) == nil
+    }
+
+    // Apply the same exclusions before either submission path, including paired labels.
+    static func safeLabel(_ text: String) -> Bool {
+        text.contains(where: \.isLetter) &&
+        text.range(of: #"(?i)@|[\p{Cc}]|([0-9][^A-Z]*){7}|\b(customer|phone|e-?mail|card|payment|address|cashier|account|loyalty|visa|amex|mastercard|debit|credit|auth|member|rewards?|transaction|balance|receipt|tel|name|subtotal|total|change|cash|tax)\b"#, options: .regularExpression) == nil
+    }
+
+    var matchingItem: [String: Any]? {
+        guard receipt, let cents = freeLine ? 0 : self.cents,
+              product.count <= 80, Self.safeLabel(product),
+              companion.isEmpty || (companion.count <= 80 && Self.safeLabel(companion)) else { return nil }
+        return ["companion": companion, "deal": deal, "product": product, "cents": cents, "upc": Self.upc(barcode) ?? "",
+                "pack": size.isEmpty ? "" : size + " " + unit]
     }
 
     var cents: Int? {
@@ -93,9 +167,8 @@ struct ScanDraft: Equatable, Identifiable {
     func contribution(store: String, day: String, consent: Bool) -> [String: Any]? {
         let name = product.trimmingCharacters(in: .whitespacesAndNewlines)
         let amount = size.replacingOccurrences(of: ",", with: ".")
-        guard consent, !store.isEmpty, let cents, let code = Self.upc(barcode),
-              name.contains(where: \.isLetter), name.count <= 120,
-              name.range(of: #"[@\p{Cc}]|([0-9][^a-zA-Z]*){7}"#, options: .regularExpression) == nil,
+        guard consent, deal.isEmpty, !store.isEmpty, let cents, let code = Self.upc(barcode),
+              Self.safeLabel(name), name.count <= 120, companion.isEmpty,
               amount.range(of: #"^[0-9]{1,6}(\.[0-9]{1,3})?$"#, options: .regularExpression) != nil,
               let number = Double(amount), number > 0, number <= 999999 else { return nil }
         return ["consent": true, "store": store, "day": day, "source": receipt ? "receipt" : "shelf",

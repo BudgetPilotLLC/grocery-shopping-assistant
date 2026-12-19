@@ -336,3 +336,10 @@ struct ProductSearchResult: Identifiable, Equatable {
         self.dataSource = dataSource
     }
 }
+
+enum CloudListSavePolicy {
+    static func shouldSave(owner: String?, session: String, snapshot: [GroceryListEntry]?, current: [GroceryListEntry]) -> Bool {
+        guard owner == session, let snapshot else { return false }
+        return snapshot != current
+    }
+}

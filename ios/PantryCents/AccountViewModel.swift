@@ -6,6 +6,7 @@ import Observation
 import Security
 import UIKit
 
+@MainActor
 @Observable
 final class AccountViewModel {
     var configuration: PantryAuthConfiguration
@@ -142,7 +143,7 @@ final class AccountViewModel {
         statusMessage = nil
         // Interactive sign-in must start without a cached Google auth state. AppAuth rejects
         // otherwise-valid ID tokens when their issued-at time is more than ten minutes old.
-        GIDSignIn.sharedInstance.signOut()
+        if configuration.isGoogleSignInConfigured { GIDSignIn.sharedInstance.signOut() }
         GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: configuration.googleIOSClientID)
         GIDSignIn.sharedInstance.signIn(withPresenting: presentingViewController) { [weak self] result, error in
             Task { @MainActor in
@@ -198,7 +199,7 @@ final class AccountViewModel {
                 statusMessage = "Account created."
             case .confirmationRequired(let email):
                 pendingEmailVerificationEmail = email
-                statusMessage = "Verification email sent."
+                statusMessage = "For a new account, check your inbox and spam folder for an 8-digit code."
             }
         } catch {
             statusMessage = error.localizedDescription
@@ -218,7 +219,7 @@ final class AccountViewModel {
 
         do {
             try await authClient.resendEmailConfirmation(email: email)
-            statusMessage = "Verification email sent."
+            statusMessage = "For a new account, check your inbox and spam folder for an 8-digit code."
         } catch {
             statusMessage = error.localizedDescription
         }
@@ -393,6 +394,9 @@ final class AccountViewModel {
         defer { isWorking = false }
         do {
             try await authClient.deleteAccount(user)
+            if UserDefaults.standard.string(forKey: "receiptSharingOwner") == user.userID {
+                UserDefaults.standard.removeObject(forKey: "receiptSharingOwner")
+            }
             PantryStorage.removeListEntries(forUserID: user.userID)
             signOut()
             session = nil
@@ -404,7 +408,7 @@ final class AccountViewModel {
 
     func signOut() {
         do {
-            GIDSignIn.sharedInstance.signOut()
+            if configuration.isGoogleSignInConfigured { GIDSignIn.sharedInstance.signOut() }
             try sessionStore.clearSession()
             session = nil
             pendingEmailVerificationEmail = nil

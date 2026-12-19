@@ -28,7 +28,7 @@ struct ContentView: View {
             await restoreCurrentAccount()
         }
         .onOpenURL { url in
-            if GIDSignIn.sharedInstance.handle(url) {
+            if account.configuration.isGoogleSignInConfigured, GIDSignIn.sharedInstance.handle(url) {
                 return
             }
             if account.handlesEmailConfirmationRedirect(url) {
@@ -67,7 +67,7 @@ struct ContentView: View {
             .tag(PantryTab.stores)
 
             NavigationStack {
-                ScanView(model: model, account: account)
+                ScanView(model: model, account: account, scanOwner: account.activeSession?.userID ?? "")
             }
             .id(account.activeSession?.userID)
             .tabItem { Label("Scan", systemImage: "barcode.viewfinder") }
@@ -116,7 +116,7 @@ struct ContentView: View {
             return
         }
 
-        guard account.activeSession?.userID == session.userID else { return }
+        guard account.activeSession?.userID == session.userID, model.needsAutomaticSave(for: session.userID) else { return }
         await model.pushCloudList(authSession: session, configuration: account.configuration)
     }
 }
@@ -319,6 +319,26 @@ private struct EmailPasswordSignInView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
+                    .disabled(account.isWorking)
+                    Text("Already have an account? You can sign in without a signup code.")
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                    VStack {
+                        Button("Sign In") {
+                            verificationCode = ""
+                            self.email = email
+                            mode = .signIn
+                            account.cancelEmailVerification()
+                        }
+                        Button("Forgot Password?") {
+                            verificationCode = ""
+                            self.email = email
+                            mode = .signIn
+                            account.cancelEmailVerification()
+                            Task { await account.requestPasswordReset(email: email) }
+                        }
+                    }
+                    .buttonStyle(.borderless)
                     .disabled(account.isWorking)
                     Button("Use a different email") {
                         verificationCode = ""
@@ -1496,7 +1516,7 @@ private enum AppInformationPage: String, CaseIterable, Identifiable {
 
     var updated: String? {
         switch self {
-        case .privacy, .terms: "Effective December 17, 2026"
+        case .privacy, .terms: "Effective December 18, 2026"
         default: nil
         }
     }
@@ -1513,7 +1533,7 @@ private enum AppInformationPage: String, CaseIterable, Identifiable {
             [
                 .init(title: "Your account and list", body: "Edge Business Ventures LLC operates PantryCents. When you register or sign in, Supabase processes your email, password or verification code and account ID to authenticate you and recover access. We use your account ID to sync list text, item order, checked status and update times between devices. Keep sensitive details out of grocery entries."),
                 .init(title: "Local storage and live prices", body: "The app keeps list data, session information and shopping preferences on your device. When you use live pricing, Supabase processes grocery searches, your shopping ZIP and store selection. We send the ZIP to Kroger to locate a store and product terms and a store identifier to find offers. We do not send your account email to Kroger for these searches. Supabase can also process basket items and offers to calculate totals."),
-                .init(title: "Scans and optional price sharing", body: "PantryCents reads photos on your device and keeps scan drafts in memory. Clear scans to discard them. Adding an item syncs its name to your list. A separate UPC lookup sends the code to Supabase even in Demo mode. Sharing is off by default. For each price you submit, we receive the product name, UPC, package size and unit, price, store, date and source for review. Other signed-in users can see approved prices. We keep price history without an account ID, so these records can remain after account deletion. Supabase authenticates requests and stores your latest daily submission count separately until account deletion. Do not enter private details. Contact support with the store, date and UPC to request a correction."),
+                .init(title: "Scans and optional price sharing", body: "Photos and full receipt images stay on your device. Done or Clear scans discards the local draft. Adding a product to your list syncs its name. A UPC lookup sends the code to Supabase, including in Demo. Sharing starts off. You can send prices manually or turn on Automatically share eligible prices in Scan for future receipts on this device. Switch it off there to stop automatic submissions. Shared purchase details can include product names, prices, store, date, source, promotion details, barcodes and package sizes. Incomplete items and possible promotions go to a private review queue. Approved prices may be shown to other users. Supabase authenticates submissions and keeps a separate daily submission count until account deletion. Shared price records and product matches are stored separately from your account and can remain after deletion. Keep personal and payment details out of scans. Contact support with the store, date and product to request a correction."),
                 .init(title: "Your choices", body: "Choose Demo in Settings to use sample prices. This stops new live price searches but does not turn off account sync. You can change your ZIP, edit your list, sign out and choose whether to share a list or follow a store link. Anyone you share a list with may keep a copy."),
                 .init(title: "Security and diagnostics", body: "We use HTTPS and account access controls to protect cloud lists. Supabase may log IP addresses, request URLs including search terms and ZIP codes, timestamps and errors for security and troubleshooting. GitHub Pages logs visitor IP addresses for site security. Apple handles TestFlight distribution and may share tester details, usage, crashes and feedback you submit, including screenshots, with us to improve the beta."),
                 .init(title: "Service providers and links", body: "We use providers to run and protect the service and expect them to safeguard the data they handle for us. We do not sell personal information or use it for cross-app advertising. Retailers apply their own privacy policies when you open links. Affiliate links may identify the referral and earn us a commission. We do not ask for retailer passwords."),
@@ -1526,6 +1546,7 @@ private enum AppInformationPage: String, CaseIterable, Identifiable {
                 .init(title: "Account Codes", body: "Use the newest 8-digit code sent to your email. Check spam and grouped email threads before requesting a fresh code. Older codes stop working after a newer one is issued."),
                 .init(title: "List Is Not Syncing", body: "Confirm both devices use the same PantryCents account. Check the sync status, keep the app online long enough to save, and use the cloud load control in Settings to fetch the current copy."),
                 .init(title: "Product or Price Is Missing", body: "Add a shopping ZIP and select the stores to compare. Results depend on provider access, location coverage, inventory, and service availability. Missing results do not prove the product is unavailable in the store."),
+                .init(title: "Receipt scanning", body: "Include the store header, purchase date and item prices. Scanning works with price sharing off. To contribute prices, turn on Automatically share eligible prices in Scan before capturing the receipt. Repeated prices may already be recorded. Items in private matching are awaiting review. Done clears the draft and does not undo submissions. If you see an unexpected price, tell us the store, date and item without sending your receipt or payment details."),
                 .init(title: "Report a Problem", body: "For help with PantryCents, email support@edgebusinessventures.com. Include device type, the action attempted, and exact error text. Never send a password, verification code, API key, or access token.")
             ]
         case .terms:
@@ -1535,7 +1556,7 @@ private enum AppInformationPage: String, CaseIterable, Identifiable {
                 .init(title: "Price estimates", body: "PantryCents helps plan grocery purchases. Demo uses fictional examples. Live results cover supported stores only. A partial subtotal excludes unmatched items. Product matches, sizes, availability, loyalty offers and prices can change or be incorrect. Estimates may exclude tax, travel, fees and substitutions. Verify the product, allergens and checkout price with the retailer. We cannot guarantee savings."),
                 .init(title: "Retailers and commissions", body: "Retailers handle purchases, fulfillment, returns and refunds under their own terms. We may earn a commission from qualifying links. As an Amazon Associate, Edge Business Ventures LLC earns from qualifying purchases."),
                 .init(title: "Your content and our software", body: "You keep your rights to your lists and allow us to store, sync and process them to provide the features you use. Only submit content you have permission to use. Edge Business Ventures LLC and its licensors own the app and original materials. You may use the service for personal grocery planning subject to these terms and applicable Apple terms."),
-                .init(title: "Community prices", body: "Only submit accurate, recently observed prices you have the right to share. Check scanned text, package size and location. Exclude personal information, loyalty discounts and conditional offers. You allow Edge Business Ventures LLC to review, retain and display submitted price facts to operate PantryCents. We may reject or withdraw reports. Prices may change before checkout."),
+                .init(title: "Community prices", body: "Only share price information you have permission to submit. Keep personal, payment and loyalty account information out of scans. If you enable automatic sharing, check that your receipts are suitable before scanning. Discounted items can be submitted for private matching. Never report a promotional or multi-item total as a regular single-package price. You allow Edge Business Ventures LLC to review, match, retain and display submitted price facts to operate PantryCents. We may reject or withdraw reports. Verify prices at checkout."),
                 .init(title: "Beta availability and ending use", body: "Features may change or stop working, and beta data may be lost. Keep a separate copy of important lists. We may restrict access to address abuse, security risks or legal obligations. You can stop using the service at any time. To remove your cloud account and owned lists, confirm Delete account under Settings, Account. See the Privacy Policy for retention details."),
                 .init(title: "Warranties and rights", body: "We provide the beta as available without promising uninterrupted operation, accuracy or fitness for a particular purpose. To the extent permitted by law, we disclaim implied warranties and exclude liability for indirect or consequential losses. These terms preserve all consumer rights, remedies and liabilities that applicable law does not allow us to exclude."),
                 .init(title: "Changes and questions", body: "We will post updated terms with a new date and give notice of material changes before they apply. If you disagree, stop using the service. For questions or to resolve an issue, email support@edgebusinessventures.com.")

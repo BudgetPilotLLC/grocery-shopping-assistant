@@ -605,6 +605,9 @@ struct SupabaseAuthClient {
         }
         guard (200..<300).contains(httpResponse.statusCode) else {
             if let error = try? JSONDecoder().decode(SupabaseAuthError.self, from: data) {
+                if error.isDuplicateEmail {
+                    throw SupabaseAuthClientError.serverMessage("An account with this email already exists. Choose Sign In or Forgot Password.")
+                }
                 if error.errorCode == "email_not_confirmed" {
                     throw SupabaseAuthClientError.emailNotConfirmed
                 }
@@ -718,7 +721,12 @@ struct SupabaseAuthUser: Decodable {
     }
 }
 
-private struct SupabaseAuthError: Decodable {
+struct SupabaseAuthError: Decodable {
+    var isDuplicateEmail: Bool {
+        ["user_already_exists", "email_exists"].contains(errorCode ?? "") ||
+            message.lowercased() == "user already registered"
+    }
+
     let error: String?
     let errorCode: String?
     let errorDescription: String?
