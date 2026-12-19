@@ -77,7 +77,19 @@ enum PantryStorage {
         }
     }
 
+    static func checkpoint(_ userID: String) -> ListCheckpoint? {
+        guard let data = ProtectedListStore.load(forUserID: "pending-list:" + userID) else { return nil }
+        return try? JSONDecoder().decode(ListCheckpoint.self, from: data)
+    }
+
+    static func cacheList(_ state: ListCheckpoint, for userID: String) {
+        guard !userID.isEmpty, let data = try? JSONEncoder().encode(state) else { return }
+        ProtectedListStore.save(data, forUserID: "pending-list:" + userID)
+        saveListEntries(state.current, forUserID: userID)
+    }
+
     static func removeListEntries(forUserID userID: String) {
+        ProtectedListStore.remove(forUserID: "pending-list:" + userID)
         ProtectedListStore.remove(forUserID: userID)
         UserDefaults.standard.removeObject(forKey: userListEntriesKey(userID))
     }

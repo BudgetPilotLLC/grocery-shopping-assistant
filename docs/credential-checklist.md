@@ -50,7 +50,7 @@ Apple login is intentionally parked until the paid Apple Developer Program is ac
 The iOS bundle identifier is currently:
 
 ```text
-com.budgetpilot.pantrycents
+com.edgebusinessventures.pantrycents
 ```
 
 Needed from Apple Developer and Supabase Auth:

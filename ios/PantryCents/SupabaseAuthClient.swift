@@ -48,6 +48,46 @@ struct SupabaseAuthClient {
     var configuration: PantryAuthConfiguration
     var session: URLSession = .shared
 
+    static func googleCode(_ url: URL) throws -> String {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme == "pantrycents", parts.host == "auth", parts.path == "/confirm",
+              parts.user == nil, parts.password == nil, parts.port == nil,
+              parts.fragment == nil, let items = parts.queryItems,
+              !items.contains(where: { $0.name == "error" }),
+              items.filter({ $0.name == "code" }).count == 1,
+              let code = items.first(where: { $0.name == "code" })?.value, !code.isEmpty else {
+            throw SupabaseAuthClientError.serverMessage("Google sign-in did not finish. Please try again.")
+        }
+        return code
+    }
+
+    func renewed(_ previous: AuthSession) async throws -> AuthSession {
+        guard let base = configuration.supabaseURL else { throw SupabaseAuthClientError.invalidResponse }
+        var request = URLRequest(url: base.appendingPathComponent("auth/v1/token").appending(queryItems: [.init(name: "grant_type", value: "refresh_token")]))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(configuration.supabaseAnonKey, forHTTPHeaderField: "apikey")
+        request.httpBody = try JSONEncoder().encode(["refresh_token": previous.refreshToken])
+        let (data, response) = try await session.data(for: request)
+        try validate(response: response, data: data)
+        let next = Self.authSession(from: try JSONDecoder().decode(SupabaseAuthResponse.self, from: data), provider: previous.provider)
+        guard next.userID == previous.userID else { throw SupabaseAuthClientError.invalidResponse }
+        return next
+    }
+
+    func finishGoogle(_ url: URL, verifier: String) async throws -> AuthSession {
+        let code = try Self.googleCode(url)
+        guard let base = configuration.supabaseURL else { throw SupabaseAuthClientError.invalidResponse }
+        var request = URLRequest(url: base.appendingPathComponent("auth/v1/token").appending(queryItems: [.init(name:"grant_type",value:"pkce")]))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(configuration.supabaseAnonKey, forHTTPHeaderField: "apikey")
+        request.httpBody = try JSONEncoder().encode(["auth_code":code,"code_verifier":verifier])
+        let (data, response) = try await session.data(for: request)
+        try validate(response: response, data: data)
+        return Self.authSession(from: try JSONDecoder().decode(SupabaseAuthResponse.self, from: data), provider: .google)
+    }
+
     func signInWithIDToken(
         provider: AuthProvider,
         idToken: String,

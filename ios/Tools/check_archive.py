@@ -41,13 +41,15 @@ def main():
     require(app.is_dir(), "missing PantryCents.app")
     info = plist(app / "Info.plist")
     ref = "lrrzzznsdgclfdmdrsxp"
-    require(info["CFBundleIdentifier"] == "com.budgetpilot.pantrycents", "recheck bundle ID against App Store Connect")
+    require(info["CFBundleIdentifier"] == "com.edgebusinessventures.pantrycents", "recheck bundle ID against App Store Connect")
     require(info["CFBundleSupportedPlatforms"] == ["iPhoneOS"] and info["UIDeviceFamily"] == [1], "iPhone device build required")
     require(int(info["DTSDKName"].replace("iphoneos", "").split(".")[0]) >= 26, "check iOS SDK")
     require(info.get("NSCameraUsageDescription"), "camera purpose string missing")
     require(info["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconName"] == "AppIcon", "app icon missing")
     require([scheme for item in info["CFBundleURLTypes"] for scheme in item["CFBundleURLSchemes"]] == ["pantrycents"], "unexpected URL scheme")
-    require(not any(k.startswith(("GID", "PantryCentsGoogle", "PantryCentsApple")) for k in info), "email-only beta expected")
+    require(info.get("PantryCentsGoogleWebSignIn") is True and info.get("PantryCentsAppleSignInEnabled") == "YES", "login providers missing")
+    require(info.get("NSLocationWhenInUseUsageDescription") and info.get("NSLocationDefaultAccuracyReduced") is True, "location disclosure missing")
+    require(info.get("ITSAppUsesNonExemptEncryption") is False, "review export compliance")
     require(info["PantryCentsSupabaseURL"] == "https://" + ref + ".supabase.co" and info["PantryCentsSupabaseProjectRef"] == ref, "wrong backend")
     check_key(info.get("PantryCentsSupabaseAnonKey", ""), ref)
     for name in ("Assets.car", "catalog.csv", "grocery-list.txt", "PantryCents"):
@@ -77,7 +79,7 @@ def main():
         print("Unsigned rehearsal only. Signing and App Store validation still required.")
     else:
         subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
-        require(plist(archive / "Info.plist")["ApplicationProperties"].get("Team"), "missing signing team")
+        require(plist(archive / "Info.plist")["ApplicationProperties"].get("Team") == "P653V38RMK", "wrong signing team")
     print("PASS", info["CFBundleIdentifier"], info["CFBundleShortVersionString"], "build", info["CFBundleVersion"],
           info["DTSDKName"], "minimum OS", info["MinimumOSVersion"], len(manifests), "privacy manifests")
 

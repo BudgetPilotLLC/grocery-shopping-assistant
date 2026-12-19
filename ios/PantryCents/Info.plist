@@ -39,6 +39,10 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSLocationDefaultAccuracyReduced</key>
+	<true/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Find a nearby shopping ZIP code when you tap Use my location. You can enter it manually instead.</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSApplicationCategoryType</key>

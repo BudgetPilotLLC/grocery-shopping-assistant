@@ -8,7 +8,9 @@ final class PantryViewModel {
             guard listEntries != oldValue else { return }
             invalidateLivePrices()
             guard let activeUserID else { return }
-            PantryStorage.saveListEntries(listEntries, forUserID: activeUserID)
+            guard !applyingSync else { return }
+            cacheEdits(activeUserID)
+            syncStatus = "Syncing…"
         }
     }
     var zipCode: String {
@@ -354,31 +356,34 @@ final class PantryViewModel {
         analyze()
     }
 
-    @MainActor
-    func pullCloudList(authSession: AuthSession?, configuration: PantryAuthConfiguration) async {
-        guard let authSession, !authSession.isExpired else {
-            syncStatus = "Sign in to load your cloud list."
-            return
-        }
-        cloudSnapshot = nil
-        activeUserID = authSession.userID
-        backendAccessToken = authSession.accessToken
-        await fetchCloudList(authSession: authSession, configuration: configuration)
+    @ObservationIgnored private var applyingSync = false
+    @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored private var runningSync: Task<Bool, Never>?
+
+    private func cacheEdits(_ user: String) {
+        guard let cloudSnapshot else { return }
+        PantryStorage.cacheList(ListCheckpoint(base: cloudSnapshot, current: listEntries), for: user)
     }
 
     @MainActor
     func restoreCloudList(authSession: AuthSession, configuration: PantryAuthConfiguration) async {
-        cloudSnapshot = nil
-        activeUserID = authSession.userID
+        endAccountSession()
+        let user = authSession.userID
+        let saved = PantryStorage.checkpoint(user)
+        let cached = saved?.current ?? PantryStorage.loadListEntries(forUserID: user)
+        listEntries = cached
+        cloudSnapshot = saved?.base ?? cached
+        activeUserID = user
         backendAccessToken = authSession.accessToken
-        listEntries = PantryStorage.loadListEntries(forUserID: authSession.userID)
-        importStatus = nil
-        syncStatus = nil
         analyze()
-        await fetchCloudList(authSession: authSession, configuration: configuration)
+        _ = await syncCloud(authSession, configuration)
     }
 
     func endAccountSession() {
+        generation = UUID()
+        runningSync?.cancel()
+        runningSync = nil
+        isSyncing = false
         cloudSnapshot = nil
         activeUserID = nil
         backendAccessToken = ""
@@ -392,50 +397,51 @@ final class PantryViewModel {
     }
 
     @MainActor
-    private func fetchCloudList(authSession: AuthSession, configuration: PantryAuthConfiguration) async {
-        isSyncing = true
-        defer { isSyncing = false }
-
-        do {
-            let initial = listEntries
-            let entries = try await SupabaseGroceryListClient(configuration: configuration)
-                .fetchActiveList(authSession: authSession)
-            guard !Task.isCancelled, activeUserID == authSession.userID else { return }
-            guard initial == listEntries else {
-                syncStatus = "Your list changed during download. Automatic saving is paused."
-                return
+    func syncCloud(_ session: AuthSession, _ configuration: PantryAuthConfiguration) async -> Bool {
+        let user = session.userID
+        let run = generation
+        guard activeUserID == user, !session.isExpired else { return false }
+        if let runningSync {
+            let ok = await runningSync.value
+            guard run == generation, ok else { return false }
+            if !needsAutomaticSave(for: user) { return true }
+        }
+        if let next = runningSync { return await next.value }
+        let task = Task { @MainActor in
+            self.isSyncing = true
+            defer {
+                if run == self.generation { self.runningSync = nil; self.isSyncing = false }
             }
-            cloudSnapshot = entries
-            listEntries = entries
-            importStatus = "Loaded \(entries.count) cloud items."
-            syncStatus = "Cloud list loaded."
-            analyze()
-        } catch {
-            guard !Task.isCancelled, activeUserID == authSession.userID else { return }
-            syncStatus = error.localizedDescription
+            let client = SupabaseGroceryListClient(configuration: configuration)
+            do {
+                self.backendAccessToken = session.accessToken
+                let remote = try await client.fetchActiveList(authSession: session)
+                guard run == self.generation, let base = self.cloudSnapshot else { return false }
+                let merged = ListCheckpoint(base: base, current: self.listEntries).merged(with: remote)
+                guard merged.count <= PantryInput.maxGroceryListItems else {
+                    self.syncStatus = "List full. Remove a few items to resume syncing."
+                    return false
+                }
+                self.applyingSync = true
+                self.cloudSnapshot = remote
+                if merged != self.listEntries { self.listEntries = merged; self.analyze() }
+                self.applyingSync = false
+                self.cacheEdits(user)
+                if merged != remote {
+                    try await client.saveActiveList(merged, authSession: session)
+                    guard run == self.generation else { return false }
+                    self.cloudSnapshot = merged
+                    self.cacheEdits(user)
+                }
+                self.syncStatus = self.listEntries == merged ? nil : "Syncing…"
+                return true
+            } catch {
+                if run == self.generation { self.syncStatus = "Sync paused. We’ll retry automatically." }
+                return false
+            }
         }
-    }
-
-    @MainActor
-    func pushCloudList(authSession: AuthSession?, configuration: PantryAuthConfiguration) async {
-        guard let session = authSession, session.userID == activeUserID, !session.isExpired else {
-            syncStatus = "Sign in again to save your list."
-            return
-        }
-        let submitted = listEntries
-        isSyncing = true
-        defer { isSyncing = false }
-        do {
-            backendAccessToken = session.accessToken
-            try await SupabaseGroceryListClient(configuration: configuration)
-                .saveActiveList(submitted, authSession: session)
-            guard !Task.isCancelled, activeUserID == session.userID else { return }
-            cloudSnapshot = submitted
-            syncStatus = "Cloud list saved."
-        } catch {
-            guard !Task.isCancelled, activeUserID == session.userID else { return }
-            syncStatus = error.localizedDescription
-        }
+        runningSync = task
+        return await task.value
     }
 
     @MainActor

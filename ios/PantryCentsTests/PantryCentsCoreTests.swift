@@ -16,6 +16,48 @@ private final class TemporaryGatewayFailure: URLProtocol {
 }
 
 final class PantryCentsCoreTests: XCTestCase {
+    func testCloudMergeKeepsBothDevicesAndIntentionalClears() {
+        let milk = GroceryListEntry(text: "Milk")
+        let bread = GroceryListEntry(text: "Bread")
+        let eggs = GroceryListEntry(text: "Eggs")
+        var renamed = milk
+        renamed.text = "Whole milk"
+        var checked = milk
+        checked.isChecked = true
+        let merged = ListCheckpoint(base: [milk], current: [bread, checked]).merged(with: [renamed, eggs])
+        XCTAssertEqual(merged.map(\.text), ["Bread", "Whole milk", "Eggs"])
+        XCTAssertTrue(merged[1].isChecked)
+        XCTAssertEqual(ListCheckpoint(base: [milk], current: []).merged(with: [milk, eggs]), [eggs])
+        XCTAssertEqual(ListCheckpoint(base: [milk], current: [milk]).merged(with: []), [])
+    }
+
+    func testOfflineListStateSurvivesRelaunchAndClearsWithAccount() {
+        let user = UUID().uuidString
+        let milk = GroceryListEntry(text: "Milk")
+        PantryStorage.cacheList(.init(base: [milk], current: []), for: user)
+        XCTAssertEqual(PantryStorage.checkpoint(user)?.base, [milk])
+        XCTAssertEqual(PantryStorage.checkpoint(user)?.current, [])
+        XCTAssertNil(PantryStorage.checkpoint(UUID().uuidString))
+        PantryStorage.removeListEntries(forUserID: user)
+        XCTAssertNil(PantryStorage.checkpoint(user))
+    }
+
+    func testReceiptReplenishmentDeduplicatesAndKeepsCheckedState() {
+        let milk = GroceryListEntry(text: "Milk", isChecked: true)
+        let rows = ScanDraft.lines("MILK F 3.99\nCORN MUFFINS 0.00\nEGGS 4.99\nEGGS 4.99\nTAX 1.00\nVISA 12.12")
+        let updated = ScanDraft.shoppingList([milk], adding: rows)
+        XCTAssertEqual(updated.map(\.text), ["Corn Muffins", "Eggs", "Milk"])
+        XCTAssertEqual(updated.last, milk)
+        XCTAssertEqual(ScanDraft.shoppingList(updated, adding: rows), updated)
+    }
+
+    func testGoogleCallbackOnlyAcceptsOneCodeAtExpectedRoute() throws {
+        XCTAssertEqual(try SupabaseAuthClient.googleCode(URL(string: "pantrycents://auth/confirm?code=one")!), "one")
+        for value in ["https://auth/confirm?code=x","pantrycents://auth/reset?code=x","pantrycents://auth/confirm?code=x&code=y","pantrycents://auth/confirm?error=denied","pantrycents://auth/confirm#access_token=x"] {
+            XCTAssertThrowsError(try SupabaseAuthClient.googleCode(URL(string: value)!))
+        }
+    }
+
     func testAutomaticCloudSaveRequiresOwnLoadedAndChangedList() {
         let list = [GroceryListEntry(text: "milk")]
         XCTAssertFalse(CloudListSavePolicy.shouldSave(owner: "a", session: "a", snapshot: nil, current: list))

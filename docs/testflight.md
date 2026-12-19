@@ -1,10 +1,11 @@
 # PantryCents beta
 
 Use the PantryCents scheme on the iMac. The current identifier is
-com.budgetpilot.pantrycents. Confirm it belongs to the intended Apple team
-before registering the app. Set PANTRYCENTS_TEAM_ID in the ignored
+com.edgebusinessventures.pantrycents. Apple registered this ID for Edge Business
+Ventures LLC (P653V38RMK), App Store Connect app 6849405882. Set
+PANTRYCENTS_TEAM_ID to P653V38RMK in the ignored
 ios/Config/LocalAuth.xcconfig with the public Supabase key. Keep provider
-and admin secrets out of Xcode. Release uses email authentication.
+and admin secrets out of Xcode. Release supports email, native Sign in with Apple and Google through Supabase PKCE.
 
 Select a generic iOS device, archive with automatic signing and validate
 in Organizer. Confirm version and build number against App Store Connect.
@@ -22,11 +23,22 @@ aligned with PantryCents/Info.plist except for development sign-in providers.
 
 ## What to test
 
+- Use the internal-only export option. Verify the signed IPA and embedded profile
+  both include com.apple.developer.applesignin with Default. Check the signed
+  application identifier against P653V38RMK.com.edgebusinessventures.pantrycents.
+- Test cancel, re-entry and sign-out for Apple and Google on a real phone.
+  Google returns through pantrycents://auth/confirm in the system authentication
+  session. Only the initiating client holds the short-lived PKCE verifier.
+- On My list, tap the location icon. Check denied access, a manual ZIP with a
+  leading zero, approximate location, Cancel and Save. Verify that prices reset
+  only on a changed ZIP. The menu next to location holds store and sample options.
+
+
 Send feedback through TestFlight or email support@edgebusinessventures.com. Include your iPhone model, iOS version and steps to reproduce the problem. Remove personal details from screenshots. Never send passwords or sign-in codes.
 
 Sign up with email. Try signing in again, recovering your password and syncing a list on two devices. In Settings, select Demo and compare milk, eggs and chicken. A store missing an item should not win. Live Kroger prices depend on your ZIP and availability.
 
-In Scan, try a barcode and a receipt with sharing off. Include the store, date and prices. Keep private information out of scans. If you want to contribute prices, enable automatic sharing and try a recent receipt from a listed Florida store. Scan it twice. Check that repeat lines are recognized and that free items do not appear as regular prices. Turn sharing off afterward. Use Done to clear the draft.
+In Scan, choose Scan privately instead to add groceries without submitting prices. Then use Scan & upload receipt with a recent receipt from a supported Florida store. Include the header and date. Expect Upload complete after confirmation. Check that a second scan skips existing groceries, checked items stay checked and BOGOs stay out of regular pricing.
 
 ## App Store Connect handoff
 
@@ -46,8 +58,8 @@ Review notes
 
 Sign in with the email and password supplied in the private review fields.
 A fresh account requires an email code. The review account is already verified.
-Scanning requires camera access or a photo selected by the user. Leave sharing
-off to test locally. A receipt scan can succeed even when no price is shared.
+Scanning requires camera access or a photo selected by the user. Choose Scan privately instead
+to skip community price sharing. List names still sync. A receipt scan can succeed even when no price is shared.
 Avoid personal accounts and supply a separate disposable account for deletion tests.
 Select Supabase in Settings. Enter ZIP 45202 and compare a dozen eggs and a gallon
 of whole milk. Results depend on the local store. Verify the number of matched
@@ -56,8 +68,8 @@ Delete account to remove the test account and its lists.
 
 Before distribution
 
-- Confirm the development team owns com.budgetpilot.pantrycents and check
-  0.1.0 build 1 against existing builds. Check the program membership, signing
+- Confirm the development team owns com.edgebusinessventures.pantrycents and check
+  0.1.0 build 3 against existing builds. Check the program membership, signing
   certificate and profile. Validate the signed archive in Xcode Organizer.
 - Confirm the feedback email above and supply a reviewer contact. Confirm the public
   privacy, terms and support pages match the bundled text and load without login.
@@ -71,8 +83,8 @@ Before distribution
   review contact details and a tested, non-admin login in private fields only.
   Do not submit the review notes until that login works. Leave export compliance
   unanswered until the release and SDK encryption use has been reviewed.
-- Verify that the public site matches the bundled disclosures for recurring
-  sharing and private matching. Account deletion must clear the sharing setting.
+- Verify that the public site matches the bundled disclosures for per-upload
+  sharing and private matching.
   Confirm Email Address, User ID, Other User Content, Purchase History, Coarse
   Location and Search History in the App Privacy questionnaire.
 - Try denying camera access, choosing a photo, a missing branch, expired receipts,
@@ -95,18 +107,22 @@ payment details or loyalty IDs. Check storage and request usage before expanding
 
 ## Preflight on December 18, 2026
 
-- The iMac last showed a Personal Team. Refresh Xcode accounts after membership
-  activation and verify Edge Business Ventures LLC before changing the team.
-  Do not distribute the unsigned rehearsal. Check the build number in App Store Connect.
+- The old Personal Team app uses a separate local container. Keep it installed
+  until local data is accounted for. The organization build uses the same
+  Supabase service. Use the same account to access synced lists.
+- Xcode exported a distribution-signed IPA from the Release archive using
+  automatic signing at export. Verify the exported app with codesign and check
+  the application identifier, distribution authority and disabled debugging.
+  Keep version and build number management explicit.
 - The public privacy, terms and support pages matched the reviewed source over HTTPS.
 - Test a failed cloud load with a disposable account. The app should never
   automatically upload an empty or cached list in that state. Automatic saves
-  resume after a successful load or explicit save. Preserve offline edits before
-  manually loading the remote list. Verify that clearing a loaded list still syncs.
+  retry on foreground and after a network failure. Check that offline edits
+  merge with remote additions after relaunch. Verify that clearing a loaded list still syncs.
 
-## App Store Connect privacy answers for 0.1.0 build 1
+## App Store Connect privacy answers for 0.1.0 build 3
 
-Reviewed December 18, 2026 for the email-only Release configuration. Select Yes
+Reviewed December 18, 2026 for the internal Release configuration. Select Yes
 for data collection. Select App Functionality, linked to identity and no tracking
 for each row. The privacy policy URL is listed above. There is no separate
 privacy choices web portal. Leave the optional choices URL blank.
@@ -124,15 +140,16 @@ privacy choices web portal. Leave the optional choices URL blank.
 Treat authenticated submissions and logs as potentially linked even where
 published prices omit account details. The log answers assume retention beyond
 the request. IP addresses are treated as troubleshooting data. No device
-fingerprinting or precise location use was found in the app. Include recurring
-receipt sharing even though the initial switch is optional.
+fingerprinting or precise location use was found in the app. Include receipt sharing even though the user can scan privately.
 
 - Receipt images, camera frames and full OCR drafts stay on the phone. Do not
   select Photos or Videos for this flow. The app does not request payment cards.
-- The Google Sign-In bundle declares additional possible data types. Release
-  omits its enable flag, client identifiers and URL scheme. Login, callback and
-  sign-out paths are gated. No Google sign-in collection is expected for this
-  configuration. Reassess before enabling a provider or changing dependencies.
+- The Google SDK remains linked for development. Release uses Google in the
+  system authentication session through Supabase, without the native Google SDK
+  login or a Google URL scheme. Apple requests email only. Recheck the providers
+  and scope of profile data stored in Auth before a public submission.
+- Location is requested on demand with reduced accuracy. Apple resolves the
+  location, and only the shopping ZIP is stored by the app. No background updates.
 - Support opens an external email composer. TestFlight feedback and crash reports
   use Apple's beta tools. There is no embedded support form or third-party crash
   reporter in this build. Revisit these answers if either is added.

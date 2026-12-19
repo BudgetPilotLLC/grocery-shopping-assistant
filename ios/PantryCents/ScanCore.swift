@@ -36,6 +36,20 @@ struct ScanDraft: Equatable, Identifiable {
         product.uppercased().replacingOccurrences(of: #" +F$"#, with: "", options: .regularExpression)
     }
 
+    static func shoppingList(_ existing: [GroceryListEntry], adding rows: [ScanDraft]) -> [GroceryListEntry] {
+        func key(_ raw: String) -> String {
+            raw.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        }
+        var seen = Set(existing.map { key($0.text) })
+        var additions: [GroceryListEntry] = []
+        for line in rows where line.matchingItem != nil {
+            let name = GroceryListEntry.cleanedText(line.receiptKey)
+            guard name.count >= 2, safeLabel(name), seen.insert(key(name)).inserted else { continue }
+            additions.append(GroceryListEntry(text: name == name.uppercased() ? name.capitalized : name))
+        }
+        return additions + existing
+    }
+
     static func lines(_ text: String) -> [ScanDraft] {
         var rows = [ScanDraft]()
         var previous = ""

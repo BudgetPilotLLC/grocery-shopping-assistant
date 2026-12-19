@@ -343,3 +343,28 @@ enum CloudListSavePolicy {
         return snapshot != current
     }
 }
+
+// Preserve remote additions and apply only the fields edited on this device.
+struct ListCheckpoint: Codable {
+    let base: [GroceryListEntry]
+    let current: [GroceryListEntry]
+
+    func merged(with remote: [GroceryListEntry]) -> [GroceryListEntry] {
+        let old = Dictionary(base.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let local = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let server = Set(remote.map(\.id))
+        var result = current.filter { !server.contains($0.id) && old[$0.id] != $0 }
+        for var item in remote {
+            if let original = old[item.id] {
+                guard let change = local[item.id] else {
+                    if item != original { result.append(item) }
+                    continue
+                }
+                if change.text != original.text { item.text = change.text }
+                if change.isChecked != original.isChecked { item.isChecked = change.isChecked }
+            }
+            result.append(item)
+        }
+        return result
+    }
+}

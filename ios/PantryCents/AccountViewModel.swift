@@ -58,8 +58,55 @@ final class AccountViewModel {
         configuration.isAppleSignInConfigured && !isWorking
     }
 
+    @ObservationIgnored private var webLogin: ASWebAuthenticationSession?
+    @ObservationIgnored private let loginAnchor = LoginAnchor()
+    var usesGoogleWeb: Bool {
+        configuration.isSupabaseClientConfigured && Bundle.main.object(forInfoDictionaryKey: "PantryCentsGoogleWebSignIn") as? Bool == true
+    }
+
+    private func startGoogleWeb() {
+        guard let base = configuration.supabaseURL else { return }
+        let verifier = AppleSignInNonce.random(length: 64)
+        let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let url = base.appendingPathComponent("auth/v1/authorize").appending(queryItems: [
+            .init(name: "provider", value: "google"),
+            .init(name: "redirect_to", value: "pantrycents://auth/confirm"),
+            .init(name: "code_challenge", value: challenge),
+            .init(name: "code_challenge_method", value: "s256")
+        ])
+        isWorking = true
+        statusMessage = nil
+        let login = ASWebAuthenticationSession(url: url, callbackURLScheme: "pantrycents") { [weak self] callback, error in
+            Task { @MainActor in
+                guard let self else { return }
+                defer { self.webLogin = nil; self.isWorking = false }
+                guard let callback else {
+                    if (error as? ASWebAuthenticationSessionError)?.code != .canceledLogin {
+                        self.statusMessage = "Couldn’t open Google. Try again or use email."
+                    }
+                    return
+                }
+                do {
+                    let signed = try await self.authClient.finishGoogle(callback, verifier: verifier)
+                    try self.sessionStore.saveSession(signed)
+                    self.session = signed
+                    self.pendingEmailVerificationEmail = nil
+                    self.clearPasswordRecovery()
+                } catch { self.statusMessage = "Google sign-in failed. Try again or use email." }
+            }
+        }
+        login.presentationContextProvider = loginAnchor
+        webLogin = login
+        if !login.start() {
+            webLogin = nil
+            isWorking = false
+            statusMessage = "Couldn’t open Google. Try again or use email."
+        }
+    }
+
     var canStartGoogleSignIn: Bool {
-        configuration.isGoogleSignInConfigured && !isWorking
+        (usesGoogleWeb || configuration.isGoogleSignInConfigured) && !isWorking
     }
 
     var canStartEmailSignIn: Bool {
@@ -96,6 +143,23 @@ final class AccountViewModel {
         return missing.isEmpty ? "Ready" : missing.joined(separator: ", ")
     }
 
+    @ObservationIgnored private var renewing = false
+
+    func renewIfNeeded() async {
+        guard !renewing, !isWorking, let old = session, !old.refreshToken.isEmpty,
+              old.expiresAt.timeIntervalSinceNow < 180 else { return }
+        renewing = true
+        defer { renewing = false }
+        do {
+            let new = try await authClient.renewed(old)
+            guard session == old, !isWorking else { return }
+            try sessionStore.saveSession(new)
+            session = new
+        } catch {
+            if session == old && old.isExpired { statusMessage = "Reconnect or sign in to resume syncing." }
+        }
+    }
+
     func reloadSession() {
         do {
             session = try sessionStore.loadSession()
@@ -109,7 +173,7 @@ final class AccountViewModel {
     func prepareAppleRequest(_ request: ASAuthorizationAppleIDRequest) {
         let nonce = AppleSignInNonce.random()
         currentAppleNonce = nonce
-        request.requestedScopes = [.email, .fullName]
+        request.requestedScopes = [.email]
         request.nonce = AppleSignInNonce.sha256(nonce)
     }
 
@@ -134,6 +198,7 @@ final class AccountViewModel {
             statusMessage = googleStatus
             return
         }
+        if usesGoogleWeb { startGoogleWeb(); return }
         guard let presentingViewController = UIApplication.shared.pantryCentsRootViewController else {
             statusMessage = "Google Sign-In could not find the active app window."
             return
@@ -516,6 +581,12 @@ final class AccountViewModel {
         pendingPasswordRecoveryEmail = nil
         passwordRecoverySession = nil
         isPasswordRecoveryCodeVerified = false
+    }
+}
+
+private final class LoginAnchor: NSObject, ASWebAuthenticationPresentationContextProviding {
+    @MainActor func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        UIApplication.shared.pantryCentsRootViewController?.view.window ?? ASPresentationAnchor()
     }
 }
 

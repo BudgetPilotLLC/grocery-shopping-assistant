@@ -2,6 +2,7 @@
 // Duplicate this into a local ignored config when credentials are ready.
 // Do not put service-role keys, OAuth client secrets, provider tokens, or Apple private keys in iOS.
 
+PANTRYCENTS_TEAM_ID = P653V38RMK
 PANTRYCENTS_SUPABASE_ANON_KEY =
 PANTRYCENTS_APPLE_SIGN_IN_ENABLED = NO
 PANTRYCENTS_GOOGLE_IOS_CLIENT_ID =
