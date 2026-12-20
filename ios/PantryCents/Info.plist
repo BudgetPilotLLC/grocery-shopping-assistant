@@ -51,6 +51,8 @@
 	<string>https://lrrzzznsdgclfdmdrsxp.supabase.co/auth/v1/callback</string>
 	<key>PantryCentsAppleSignInEnabled</key>
 	<string>$(PANTRYCENTS_APPLE_SIGN_IN_ENABLED)</string>
+	<key>PantryCentsGoogleWebSignIn</key>
+	<true/>
 	<key>PantryCentsGoogleIOSClientID</key>
 	<string>$(PANTRYCENTS_GOOGLE_IOS_CLIENT_ID)</string>
 	<key>GIDClientID</key>
