@@ -1292,6 +1292,11 @@ private struct ReceiptHistory: View {
 
     var body: some View {
         DisclosureGroup("Past receipt prices", isExpanded: $model.showHistory) {
+            if model.loadingHistory { ProgressView("Checking prices…") }
+            if !model.historyError.isEmpty {
+                Text(model.historyError)
+                Button("Try again") { Task { await model.loadHistory() } }
+            }
             if !model.deliveries.isEmpty {
                 Text("My delivery history · " + model.zipCode).font(.headline)
                 Text("Private purchases, excluded from comparisons.").font(.caption)
@@ -1301,6 +1306,7 @@ private struct ReceiptHistory: View {
                         if filter.isEmpty || line.product.localizedCaseInsensitiveContains(filter) {
                             Text(line.product + " · " + line.pack).font(.subheadline)
                             Text(line.banner + " · " + line.purchased).font(.caption)
+                            if !line.checkedPrice { Text("Check package or price").font(.caption) }
                             Text((Double(line.unit_cents)/100).formatted(.currency(code:"USD")) + " per " + line.basis).font(.caption.bold())
                             Divider()
                         }
@@ -1309,7 +1315,7 @@ private struct ReceiptHistory: View {
             }
             Text("Estimates from the last 30 days. Excluded from totals and savings.")
                 .font(.footnote)
-            if model.history.isEmpty { Text("No past prices available for these stores.") }
+            if model.history.isEmpty && model.historyError.isEmpty && !model.loadingHistory { Text("No past in-store prices for these stores.") }
             ForEach(Array(model.history.prefix(30).enumerated()), id: \.offset) { _, row in
                 VStack(alignment: .leading) {
                     Text(row.product_name + " · " + row.package_qty.formatted() + " " + row.package_unit)

@@ -26,6 +26,8 @@ private final class OrlandoFeed: URLProtocol {
         switch path {
         case "stores":
             body = #"[{"provider_store_id":"publix-405","name":"Good Homes Plaza","banner":"Publix","zip":"34761"}]"#
+        case "personal_grocery_history":
+            body = #"[{"banner":"Amazon Fresh","zip":"32818","product":"Cereal","pack":"12 oz","quantity":2,"line_cents":799,"unit_cents":400,"basis":"ordered package","review":false,"purchased":"2026-12-18"}]"#
         case "fl_current_prices":
             body = #"[{"store_key":"publix-405","banner":"Publix","zip":"34761","upc":"","product_name":"Milk","package_unit":"gal","source":"receipt","captured_at":"2026-12-18","expires_at":"2099-12-22T00:00:00Z","price":3.99,"package_qty":1}]"#
         default:
@@ -33,7 +35,7 @@ private final class OrlandoFeed: URLProtocol {
         }
         let ok = request.value(forHTTPHeaderField:"Authorization") == "Bearer test" &&
             request.value(forHTTPHeaderField:"apikey") == "public" &&
-            (path == "grocery-search" || url.absoluteString.contains("34761"))
+            (path == "personal_grocery_history" ? url.absoluteString.contains("zip=eq.32818") && !url.absoluteString.contains("34761") : path == "grocery-search" || url.absoluteString.contains("34761"))
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: ok ? 200 : 403, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
@@ -128,6 +130,8 @@ final class PantryCentsCoreTests: XCTestCase {
         let branches: [LocalBranch] = try await client.localRows("stores", zip: "32818")
         let prices: [LocalPrice] = try await client.localRows("fl_current_prices", zip: "32818")
         let branch = try XCTUnwrap(branches.first)
+        let delivery: [DeliveryLine] = try await client.localRows("personal_grocery_history", zip:"32818")
+        XCTAssertEqual(delivery.first?.checkedPrice,false)
         let milk = try XCTUnwrap(prices.first?.offer(at: branch, shoppingZIP: "32818"))
         let search = try await client.searchProducts(query: "milk", stores: ["Kroger"], zip: "32818")
         let offers = PricingEngine.liveCatalogOffers(from: search) + [milk]
@@ -230,6 +234,12 @@ final class PantryCentsCoreTests: XCTestCase {
         }
     }
 
+    func testReceiptUnitsForReview() {
+        let lines = ScanDraft.lines("Milk 1 Gallon 3.99\nEggs 12 Count 4.99\nJuice 52 Fluid Ounces 3.49\nSpaghetti 16 Ounces 1.29")
+        XCTAssertEqual(lines.map { $0.size + " " + $0.unit }, ["1 gal","12 ct","52 fl oz","16 oz"])
+        XCTAssertEqual(ScanDraft.lines("Apples 2 lb 32 oz 3.99").first?.size,"")
+    }
+
     func testFreshOrder() {
         let text = """
         Order Details fresh
@@ -246,6 +256,11 @@ final class PantryCentsCoreTests: XCTestCase {
         let items = DeliveryLine.parse(text)
         XCTAssertEqual(items.first?.banner,"Amazon Fresh")
         XCTAssertEqual(items.first?.unit_cents,522)
+        XCTAssertEqual(items.first?.checkedPrice,true)
+        XCTAssertEqual(items.last?.checkedPrice,true)
+        XCTAssertFalse(DeliveryLine.clearPack("Cereal pack of 2 12 oz"))
+        XCTAssertFalse(DeliveryLine.clearPack("Cereal 2 x 12 oz"))
+        XCTAssertTrue(DeliveryLine.clearPack("Cereal 12 oz"))
         XCTAssertEqual(items.last?.unit_cents,279)
         XCTAssertEqual(items.last?.basis,"lb")
         XCTAssertEqual(DeliveryLine.parse(text.replacingOccurrences(of:"Details fresh",with:"Details Whole Foods Market")).first?.banner,"Whole Foods Market")

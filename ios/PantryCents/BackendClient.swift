@@ -277,6 +277,11 @@ struct LocalPrice: Decodable {
               store_key == branch.id, banner == branch.banner, zip == branch.zip,
               let market = LocalBranch.market(shoppingZIP), market == LocalBranch.market(zip),
               price > 0, package_qty > 0, ["weekly_ad","receipt","shelf"].contains(source) else { return nil }
+        guard banner != "Amazon Fresh" || zip == shoppingZIP else { return nil }
+        let timestamp = iso.date(from: captured_at) ?? ISO8601DateFormatter().date(from: captured_at)
+        let day = ISO8601DateFormatter()
+        day.formatOptions = [.withFullDate]
+        guard let captured = timestamp ?? day.date(from: captured_at), captured <= now, captured < expiry else { return nil }
         let identity = upc.flatMap { $0.isEmpty ? nil : $0 } ?? [product_name.lowercased(), String(package_qty), package_unit].joined(separator: "|")
         let label = source == "weekly_ad" ? "Advertised special" : "Verified price"
         return CatalogOffer(store: banner, product: product_name, category: "", aliases: [product_name],
@@ -290,13 +295,13 @@ struct LocalPrice: Decodable {
 
 extension BackendClient {
     func localRows<T: Decodable>(_ table: String, zip: String) async throws -> [T] {
-        guard let market = LocalBranch.market(zip) else { return [] }
+        guard let market = LocalBranch.market(zip) ?? (table == "personal_grocery_history" && zip.range(of: #"^[0-9]{5}$"#, options:.regularExpression) != nil ? "" : nil) else { return [] }
         guard configuration.mode == .supabase, let root = auth.supabaseURL,
               !userAccessToken.isEmpty else { throw BackendClientError.missingBaseURL }
         var parts = URLComponents(url: root.appendingPathComponent("rest/v1/" + table), resolvingAgainstBaseURL: false)!
         var params = [URLQueryItem(name: "or", value: market)]
         if table == "personal_grocery_history" {
-            params = [.init(name:"zip",value:"eq." + zip),.init(name:"order",value:"purchased.desc,product"),.init(name:"limit",value:"500")]
+            params = [.init(name:"select",value:"banner,zip,purchased,product,pack,quantity,line_cents,unit_cents,basis,review"),.init(name:"zip",value:"eq." + zip),.init(name:"order",value:"purchased.desc,product"),.init(name:"limit",value:"500")]
         } else if table == "stores" {
             params += [.init(name: "provider", value: "eq.pantrycents"), .init(name: "region", value: "eq.FL"),
                        .init(name: "select", value: "provider_store_id,banner,name,zip")]

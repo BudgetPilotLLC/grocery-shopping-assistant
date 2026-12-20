@@ -17,7 +17,7 @@ final class PantryViewModel {
         didSet {
             guard zipCode != oldValue else { return }
             branches = []
-            deliveries = []; history = []; showHistory = false; localPrices = []
+            resetLocalPrices()
             preferred = UserDefaults.standard.dictionary(forKey: preferenceKey) as? [String:String] ?? [:]
             PantryStorage.saveZipCode(zipCode)
             invalidateLivePrices()
@@ -245,6 +245,18 @@ final class PantryViewModel {
 
     private(set) var branches: [LocalBranch] = []
     private(set) var deliveries: [DeliveryLine] = []
+    private(set) var historyError = ""
+    private(set) var loadingHistory = false
+    private var historyRequest = UUID()
+    private func resetLocalPrices() {
+        historyRequest = UUID()
+        loadingHistory = false
+        historyError = ""
+        deliveries = []
+        history = []
+        showHistory = false
+        localPrices = []
+    }
     var showHistory = false
     private(set) var history: [LocalPrice] = []
     private var localPrices: [LocalPrice] = []
@@ -253,7 +265,7 @@ final class PantryViewModel {
     private var refreshID = UUID()
     private var cached = [String:(Date,[ProductSearchResult])]()
     var automaticPriceKey: String {
-        [listEntries.activeNoteText, zipCode, selectedStores.sorted().joined(separator: ","),
+        [activeUserID ?? "", listEntries.activeNoteText, zipCode, selectedStores.sorted().joined(separator: ","),
          backendConfiguration.mode.rawValue, preferred.values.sorted().joined(separator: ",")].joined(separator: "|")
     }
 
@@ -266,10 +278,17 @@ final class PantryViewModel {
 
     @MainActor
     func loadHistory() async {
-        let request = refreshID
-        let orders: [DeliveryLine]? = try? await backendClient.localRows("personal_grocery_history", zip: zipCode)
-        let rows: [LocalPrice]? = try? await backendClient.localRows("fl_receipt_history", zip: zipCode)
-        guard request == refreshID, showHistory else { return }
+        let request = UUID()
+        historyRequest = request
+        loadingHistory = true
+        historyError = ""
+        defer { if historyRequest == request { loadingHistory = false } }
+        let client = backendClient
+        let zip = zipCode
+        let orders: [DeliveryLine]? = try? await client.localRows("personal_grocery_history", zip: zip)
+        let rows: [LocalPrice]? = try? await client.localRows("fl_receipt_history", zip: zip)
+        guard request == historyRequest, showHistory, !Task.isCancelled else { return }
+        historyError = [orders == nil ? "Delivery history unavailable." : "", rows == nil ? "Store history unavailable." : ""].filter { !$0.isEmpty }.joined(separator: " ")
         deliveries = orders ?? []
         history = (rows ?? []).filter { row in
             selectedStoreList.contains(row.banner) && chosenBranch(row.banner)?.id == row.store_key
@@ -324,11 +343,12 @@ final class PantryViewModel {
                 guard current() else { return }
                 localPrices = prices
                 history = []
-                if showHistory { await loadHistory() }
+                if showHistory { await loadHistory(); guard current() else { return } }
             } catch {
                 guard current() else { return }
                 localFailed = true
-                deliveries = []; history = []; showHistory = false; localPrices = []
+                localPrices = []
+                if showHistory { await loadHistory(); guard current() else { return } }
             }
         }
         let stores = selectedStoreList
@@ -466,7 +486,7 @@ final class PantryViewModel {
         isSyncing = false
         cloudSnapshot = nil
         cached = [:]
-        deliveries = []; history = []; showHistory = false; localPrices = []
+        resetLocalPrices()
         branches = []
         preferred = [:]
         activeUserID = nil

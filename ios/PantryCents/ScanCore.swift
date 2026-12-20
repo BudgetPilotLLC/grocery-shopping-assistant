@@ -78,12 +78,19 @@ struct ScanDraft: Equatable, Identifiable {
                 name.removeSubrange(found.range)
             }
             guard name.range(of: #"([0-9][^a-zA-Z]*){7}"#, options: .regularExpression) == nil else { continue }
-            let sizes = name.lowercased().matches(of: #/\b([0-9]{1,5}(?:\.[0-9]{1,3})?)\s*(fl\s*oz|oz|ct|gal|lb|ml|kg|g|l)\b/#)
+            let sizes = name.lowercased().matches(of: #/\b([0-9]{1,5}(?:\.[0-9]{1,3})?)\s*(fl\s*oz|fluid ounces?|ounces?|oz|count|ct|gallons?|gal|pounds?|lbs?|ml|kg|g|l)\b/#)
             var size = "", unit = "ct"
             if sizes.count == 1, let pack = sizes.first {
                 size = String(pack.1)
                 unit = String(pack.2).filter { !$0.isWhitespace }
-                if unit == "floz" { unit = "fl oz" }
+                switch unit {
+                case "floz", "fluidounce", "fluidounces": unit = "fl oz"
+                case "ounce", "ounces": unit = "oz"
+                case "count": unit = "ct"
+                case "gallon", "gallons": unit = "gal"
+                case "pound", "pounds", "lbs": unit = "lb"
+                default: break
+                }
                 name = name.replacingOccurrences(of: String(pack.0), with: "", options: .caseInsensitive)
             }
             name = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -294,6 +301,21 @@ struct DeliveryLine: Codable {
     let banner, zip, purchased, product, pack, basis: String
     let quantity, line_cents, unit_cents: Int
     let review: Bool
+    var checkedPrice: Bool {
+        guard !review, quantity > 0, quantity <= 100, unit_cents > 0, unit_cents <= 999999, line_cents > 0 else { return false }
+        if basis == "lb" {
+            guard pack.hasSuffix(" lb total"), let weight = Double(pack.dropLast(9)), weight > 0 else { return false }
+            return abs(weight * Double(unit_cents) - Double(line_cents)) <= 1
+        }
+        return basis == "ordered package" && quantity * unit_cents == line_cents &&
+            !pack.localizedCaseInsensitiveContains("unconfirmed")
+    }
+    static func clearPack(_ name: String) -> Bool {
+        let packs = name.matches(of: #/(?i)\b[0-9]+(?:\.[0-9]+)?\s*(?:fl oz|oz|lb|count|ct|gal|ml)\b/#)
+        guard packs.count == 1, let one = packs.first, one.range.upperBound == name.endIndex,
+              let size = Double(one.0.prefix(while: { $0.isNumber || $0 == "." })), size > 0 else { return false }
+        return name.range(of: #"(?i)\b(pack|assorted|varies|bundle|each|multipack|coupon|save|off)\b|[0-9]\s*[x×]|%"#, options: .regularExpression) == nil
+    }
     var draft: ScanDraft {
         ScanDraft(product: product, price: String(format: "%d.%02d", unit_cents/100, unit_cents%100), receipt: true)
     }
@@ -319,17 +341,17 @@ struct DeliveryLine: Codable {
         guard let d = date.date(from:String(day.1)), d <= Date() else { return [] }
         date.dateFormat = "yyyy-MM-dd"
         var rows = [Self]()
-        var pending: (String,Int)?
+        var pending: (String,Int,Bool)?
         for line in body.split(whereSeparator: \.isNewline).map({String($0).trimmingCharacters(in:.whitespaces)}) {
             if let item = line.firstMatch(of: #/^(.+?)\s*\$([0-9]{1,4}\.[0-9]{2})$/#) {
                 guard pending == nil, let cents = Int(item.2.replacingOccurrences(of:".",with:"")), cents > 0 else { return [] }
                 let name = String(item.1.prefix(80)).trimmingCharacters(in:.whitespaces)
                 guard name.count > 1, ScanDraft.safeLabel(name) else { return [] }
-                pending = (name,cents)
+                pending = (name,cents,item.1.count > 80)
             } else if let q = line.firstMatch(of: #/(?i)^qty:?\s*([0-9]{1,2})$/#) {
-                guard let (name,total) = pending, let n=Int(q.1), n>0, total>=n else { return [] }
+                guard let (name,total,truncated) = pending, let n=Int(q.1), n>0, total>=n else { return [] }
                 let pack = name.firstMatch(of: #/(?i)\b[0-9]+(?:\.[0-9]+)?\s*(?:fl oz|oz|lb|count|ct|gal|ml)\b/#)
-                rows.append(Self(banner: fresh ? "Amazon Fresh":"Whole Foods Market", zip:String(location.1), purchased:date.string(from:d), product:name, pack:pack.map {String($0.0)} ?? "Size unconfirmed", basis:"ordered package",quantity:n,line_cents:total,unit_cents:(total+n/2)/n,review:true))
+                rows.append(Self(banner: fresh ? "Amazon Fresh":"Whole Foods Market", zip:String(location.1), purchased:date.string(from:d), product:name, pack:pack.map {String($0.0)} ?? "Size unconfirmed", basis:"ordered package",quantity:n,line_cents:total,unit_cents:(total+n/2)/n,review:truncated || total % n != 0 || !Self.clearPack(name)))
                 pending = nil
             } else if line.lowercased().hasPrefix("weight:") {
                 guard let last=rows.popLast(), let weight=line.firstMatch(of:#/(?i)weight:\s*([0-9.]+) lb\s*\(\$([0-9]+\.[0-9]{2})\/lb\)/#),
