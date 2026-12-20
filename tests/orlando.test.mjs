@@ -98,3 +98,22 @@ test('operator batch is allowlisted, normalized and all-or-nothing',()=>{
  }
  assert.equal(check({items:[line,{...line,upc:'invalid'}]}).batch,undefined)
 })
+
+test('optional barcode preserves distinct products and requires a valid package',()=>{
+ const milk={...line,upc:null,product:'Whole milk',qty:1,unit:'gal'}
+ const result=check({items:[milk,{...milk,product:'Skim milk'}]})
+ assert.equal(result.batch.items.length,2)
+ assert.equal(result.batch.items[0].upc,null)
+ for(const bad of [{qty:0},{unit:'unknown'},{upc:'bad'},{product:'phone 123456789'}])
+   assert.deepEqual(check({items:[{...milk,...bad}]}).skipped,[1])
+ assert.deepEqual(check({items:[milk,milk]}).skipped,[1,2])
+})
+
+test('audit accepts exact reviewed names with the correct pack and no UPC',()=>{
+ const row={store_key:stores[0],product_name:'whole milk',package_qty:1,package_unit:'gal',upc:'',
+   price:3.99,source:'receipt',captured_at:'2026-12-17Z',expires_at:'2026-12-20Z'}
+ const run=r=>audit([r],{},Date.parse('2026-12-18Z')).verified
+ assert.equal(run(row),1)
+ assert.equal(run({...row,product_name:'almond milk'}),0)
+ assert.equal(run({...row,package_qty:0.5}),0)
+})

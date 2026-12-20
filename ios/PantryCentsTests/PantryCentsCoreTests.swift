@@ -27,7 +27,7 @@ private final class OrlandoFeed: URLProtocol {
         case "stores":
             body = #"[{"provider_store_id":"publix-405","name":"Good Homes Plaza","banner":"Publix","zip":"34761"}]"#
         case "fl_current_prices":
-            body = #"[{"store_key":"publix-405","banner":"Publix","zip":"34761","upc":"012345678905","product_name":"Milk","package_unit":"gal","source":"receipt","captured_at":"2026-12-18","expires_at":"2099-12-22T00:00:00Z","price":3.99,"package_qty":1}]"#
+            body = #"[{"store_key":"publix-405","banner":"Publix","zip":"34761","upc":"","product_name":"Milk","package_unit":"gal","source":"receipt","captured_at":"2026-12-18","expires_at":"2099-12-22T00:00:00Z","price":3.99,"package_qty":1}]"#
         default:
             body = #"{"products":[{"id":"123","name":"Milk","store":"Kroger","zip":"32818","data_source":"live","price_type":"promo","price":3.49,"package_desc":"1 gal"}]}"#
         }
@@ -41,6 +41,54 @@ private final class OrlandoFeed: URLProtocol {
     override func stopLoading() {}
 }
 final class PantryCentsCoreTests: XCTestCase {
+
+    func testMilkSuggestionsPreserveTypeAndParseQuantities() {
+        XCTAssertEqual(GroceryParser.milkSuggestions("  MILK "), ["1 gallon milk", "1/2 gallon milk"])
+        for type in ["milk","whole milk","2% milk","almond milk"] {
+            let rows = GroceryParser.milkSuggestions(type).compactMap(GroceryParser.parseLine)
+            XCTAssertEqual(rows.map(\.quantity), [1,0.5])
+            XCTAssertEqual(rows.map(\.unit), ["gal","gal"])
+            XCTAssertEqual(rows.map(\.name), [type,type])
+        }
+        for query in ["milk chocolate","1 gallon milk","milk 1/2 gal","milk powder","eggs",""] {
+            XCTAssertTrue(GroceryParser.milkSuggestions(query).isEmpty)
+        }
+    }
+
+    func testMilkComparesWholePackagesWithoutUPCs() throws {
+        func row(_ name: String, _ store: String, _ qty: Double, _ price: Double) throws -> CatalogOffer {
+            let b = LocalBranch(provider_store_id: store, banner: store, name: "Orlando", zip: "32818")
+            let r = LocalPrice(store_key: store, banner: store, zip: b.zip, upc: nil, product_name: name,
+                package_unit: "gal", source: "receipt", captured_at: "2026-12-19", expires_at: "2099-12-25T00:00:00Z",
+                price: price, package_qty: qty)
+            return try XCTUnwrap(r.offer(at: b, shoppingZIP: b.zip))
+        }
+        let offers = try [row("Publix Whole Milk", "Publix", 1, 3.99),
+                          row("Friendly Farms Whole Milk", "ALDI", 0.5, 2.29),
+                          row("Great Value 2% Milk", "Walmart", 1, 3.49),
+                          row("Almond Milk", "Publix", 1, 1.29),
+                          row("Milk Chocolate", "ALDI", 1, 0.69)]
+        func basket(_ query: String) -> BasketAnalysis {
+            PricingEngine.analyze(text: query, catalog: offers, stores: ["ALDI","Publix","Walmart"], zip: "32818")
+        }
+        let unknown = offer(store: "ALDI", product: "Milk", aliases: ["milk"], price: 0.50)
+        XCTAssertEqual(PricingEngine.analyze(text: "milk", catalog: [unknown], stores: ["ALDI"]).matchedCount, 0)
+        XCTAssertEqual(basket("milk").splitTotal, 3.49)
+        XCTAssertEqual(basket("milk").cheapestSingleStore?.store, "Walmart")
+        XCTAssertEqual(basket("milk").items.first?.item.unit, "gal")
+        XCTAssertEqual(basket("whole milk").splitTotal, 3.99)
+        XCTAssertEqual(basket("a gallon of whole milk").splitTotal, 3.99)
+        XCTAssertEqual(basket("half gallon of whole milk").splitTotal, 2.29)
+        XCTAssertEqual(basket("milk 1/2 gal").splitTotal, 2.29)
+        XCTAssertEqual(basket("2% milk").splitTotal, 3.49)
+        XCTAssertEqual(basket("1% milk").matchedCount, 0)
+        XCTAssertEqual(basket("almond milk").splitTotal, 1.29)
+        XCTAssertNotEqual(offers[0].storeProductID, offers[3].storeProductID)
+        var draft = ScanDraft(product: "Whole milk", price: "3.99", size: "1", unit: "gal")
+        XCTAssertNotNil(draft.contribution(store: "publix-405", day: "2026-12-19", consent: true))
+        draft.barcode = "123"
+        XCTAssertNil(draft.contribution(store: "publix-405", day: "2026-12-19", consent: true))
+    }
     func testOrlandoStoreAndPromotionRequests() async throws {
         let settings = URLSessionConfiguration.ephemeral
         settings.protocolClasses = [OrlandoFeed.self]
@@ -338,7 +386,7 @@ final class PantryCentsCoreTests: XCTestCase {
         XCTAssertEqual(PricingEngine.packageSize("variable").1, "unknown")
     }
     func testHostedBasketUsesOfferIndicesAndRejectsStaleTotals() throws {
-        let prices = [offer(store: "Aldi", product: "Milk", aliases: ["milk"], price: 3, zip: "32801")]
+        let prices = [offer(store: "Aldi", product: "Milk", aliases: ["milk"], sizeUnit: "gal", price: 3, zip: "32801")]
         let basket = PricingEngine.analyze(text: "milk", catalog: prices, stores: ["Aldi"], zip: "32801")
         let request = try basket.comparisonBody(demo: false)
         XCTAssertFalse(String(decoding: request, as: UTF8.self).lowercased().contains("milk"))
@@ -364,9 +412,9 @@ final class PantryCentsCoreTests: XCTestCase {
     }
     func testProviderBasketRejectsSamplesAndOtherZIPs() {
         let prices = [
-            offer(store: "Aldi", product: "Milk", aliases: ["milk"], price: 1, zip: "Sample"),
-            offer(store: "Kroger", product: "Milk", aliases: ["milk"], price: 2, zip: "45202"),
-            offer(store: "Kroger", product: "Milk", aliases: ["milk"], price: 4, zip: "32801"),
+            offer(store: "Aldi", product: "Milk", aliases: ["milk"], sizeUnit: "gal", price: 1, zip: "Sample"),
+            offer(store: "Kroger", product: "Milk", aliases: ["milk"], sizeUnit: "gal", price: 2, zip: "45202"),
+            offer(store: "Kroger", product: "Milk", aliases: ["milk"], sizeUnit: "gal", price: 4, zip: "32801"),
         ]
         let result = PricingEngine.analyze(text: "milk", catalog: prices, stores: ["Aldi", "Kroger"], zip: "32801")
         XCTAssertEqual(result.splitTotal, 4)
@@ -375,8 +423,8 @@ final class PantryCentsCoreTests: XCTestCase {
     }
 
     func testNinthOfferCountsForStoreTotals() {
-        let cheap = offer(store: "Aldi", product: "Milk", aliases: ["milk"], price: 1)
-        let other = offer(store: "Publix", product: "Milk", aliases: ["milk"], price: 3)
+        let cheap = offer(store: "Aldi", product: "Milk", aliases: ["milk"], sizeUnit: "gal", price: 1)
+        let other = offer(store: "Publix", product: "Milk", aliases: ["milk"], sizeUnit: "gal", price: 3)
         let result = PricingEngine.analyze(text: "milk", catalog: Array(repeating: cheap, count: 8) + [other], stores: ["Aldi", "Publix"])
         XCTAssertEqual(result.storeTotals.first { $0.store == "Publix" }?.missingCount, 0)
     }
@@ -438,8 +486,8 @@ final class PantryCentsCoreTests: XCTestCase {
 
     func testPricingAnalyzesSplitBasket() {
         let catalog = [
-            offer(store: "Aldi", product: "Whole Milk", aliases: ["milk", "whole milk"], price: 3.15),
-            offer(store: "Publix", product: "Whole Milk", aliases: ["milk", "whole milk"], price: 4.49),
+            offer(store: "Aldi", product: "Whole Milk", aliases: ["milk", "whole milk"], sizeUnit: "gal", price: 3.15),
+            offer(store: "Publix", product: "Whole Milk", aliases: ["milk", "whole milk"], sizeUnit: "gal", price: 4.49),
             offer(store: "Aldi", product: "Large Eggs", aliases: ["eggs"], sizeQuantity: 12, price: 2.89),
             offer(store: "Publix", product: "Large Eggs", aliases: ["eggs"], sizeQuantity: 12, price: 3.69),
         ]
@@ -496,7 +544,7 @@ final class PantryCentsCoreTests: XCTestCase {
 
     func testProductSearchFindsGenericCatalogMatches() {
         let catalog = [
-            offer(store: "Aldi", product: "Whole Milk", aliases: ["milk", "whole milk"], price: 3.15),
+            offer(store: "Aldi", product: "Whole Milk", aliases: ["milk", "whole milk"], sizeUnit: "gal", price: 3.15),
             offer(store: "Publix", product: "Publix Whole Milk", aliases: ["milk", "whole milk"], price: 4.49),
             offer(store: "Aldi", product: "Large Eggs", aliases: ["eggs"], sizeQuantity: 12, price: 2.89),
         ]
@@ -586,7 +634,7 @@ final class PantryCentsCoreTests: XCTestCase {
             stores: ["Kroger"],
             zip: "45202"
         )
-        XCTAssertEqual(analysis.splitTotal, 3.99)
+        XCTAssertEqual(analysis.splitTotal, 7.98)
         XCTAssertEqual(analysis.items.first?.bestOffer?.purchaseLink?.url.absoluteString, liveResult.url)
     }
 

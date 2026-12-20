@@ -16,13 +16,19 @@ export function receiptReview(batch,refs,now=new Date()){
     new Date(day).toISOString().slice(0,10)!==day||day>today||Date.parse(day)+604800000<=now.getTime())
    throw Error('Receipt date unavailable or expired')
  const codes=batch.items.map(i=>barcode(i?.upc))
+ const keys=batch.items.map((i,index)=>codes[index]||JSON.stringify([typeof i?.product==="string"?i.product.trim().toLowerCase():null,i?.qty,i?.unit]))
  const review=[]
  const skipped=[]
  for(const [index,line] of batch.items.entries()){
    const code=codes[index]
-   const matches=refs.filter(r=>code&&r.upc===code&&r.product===line.product&&
+   const noBarcode=line && (line.upc==null||line.upc==='')
+   const generic=noBarcode && typeof line.product==='string' && line.product.length<=120 &&
+     /[a-z]/i.test(line.product) && !/[@\x00-\x1f]|(\d[^a-z]*){7}|\b(customer|payment|card|address|cashier|name|phone|email|credit|debit|account|loyalty|coupon|savings|discount|bogo|total|tax)\b/i.test(line.product) &&
+     Number.isFinite(line.qty)&&line.qty>0&&line.qty<=999999&&Number(line.qty.toFixed(3))===line.qty &&
+     ['ct','oz','fl oz','lb','kg','g','ml','l','gal'].includes(line.unit)
+   const matches=generic?[line]:refs.filter(r=>code&&r.upc===code&&r.product===line.product&&
      Number(r.qty)===line.qty&&r.unit===line.unit)
-   if(matches.length!==1||codes.indexOf(code)!==codes.lastIndexOf(code)||line.count!==1||
+   if(matches.length!==1||keys.indexOf(keys[index])!==keys.lastIndexOf(keys[index])||line.count!==1||
       line.unconditional!==true||!Number.isInteger(line.cents)||line.cents<1||line.cents>999999){
      skipped.push(index+1)
      continue

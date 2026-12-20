@@ -91,6 +91,16 @@ enum GroceryParser {
         "ct",
     ]
 
+    static func milkSuggestions(_ query: String) -> [String] {
+        let text = query.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+        let kinds = ["milk", "whole milk", "skim milk", "nonfat milk", "fat free milk", "fat-free milk",
+                     "low fat milk", "low-fat milk", "reduced fat milk", "reduced-fat milk",
+                     "1% milk", "2% milk", "organic milk", "organic whole milk", "lactose-free milk",
+                     "almond milk", "soy milk", "oat milk", "chocolate milk"]
+        guard kinds.contains(text) else { return [] }
+        return ["1 gallon " + text, "1/2 gallon " + text]
+    }
+
     static func parseNoteText(_ text: String) -> [GroceryItem] {
         text.components(separatedBy: .newlines).compactMap(parseLine)
     }
@@ -188,6 +198,14 @@ enum GroceryParser {
     }
 
     private static func parseQuantityName(_ text: String) -> (quantity: Double, unit: String, name: String) {
+        if let match = firstMatch(in: text, pattern: #"(?i)^(.*\bmilk)\s+(\d+(?:\.\d+)?|\d+/\d+)\s*(gal(?:lons?)?|qt|pt|fl oz)$"#),
+           let qty = parseNumber(match[2]) { return (qty, normalizeUnit(match[3]), match[1]) }
+        if let match = firstMatch(in: text, pattern: #"(?i)^(?:a |one |1 )?(half[- ]gallon|gallon)(?: of)? (.+)$"#) {
+            return (match[1].lowercased() == "gallon" ? 1 : 0.5, "gal", match[2])
+        }
+        if text.range(of: #"(?i)^\d+\s*%.*\bmilk\b"#, options: .regularExpression) != nil {
+            return (1, "item", text)
+        }
         let trailingPattern = #"^(.+?)\s+[xX]\s*(\d+(?:\.\d+)?|\d+\s*/\s*\d+)$"#
         if let match = firstMatch(in: text, pattern: trailingPattern),
            match.count == 3,

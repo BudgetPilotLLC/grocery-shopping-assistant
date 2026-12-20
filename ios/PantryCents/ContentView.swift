@@ -676,6 +676,10 @@ private struct ListEditorView: View {
                             matches: model.productSearchResults(for: newItemText),
                             isLoading: model.isSearchingProducts,
                             onAddGeneric: addNewItem,
+                            onAddSize: { item in
+                                newItemText = item
+                                addNewItem()
+                            },
                             onSelect: addSpecificProduct
                         )
                         .task(id: productSearchTaskID) {
@@ -840,7 +844,22 @@ private struct ProductSearchChoices: View {
     let matches: [ProductSearchResult]
     let isLoading: Bool
     let onAddGeneric: () -> Void
+    let onAddSize: (String) -> Void
     let onSelect: (ProductSearchResult) -> Void
+
+    private func sizeButtons(_ sizes: [String]) -> some View {
+        ForEach(sizes, id: \.self) { item in
+            Button { onAddSize(item) } label: {
+                Label(item.replacingOccurrences(of: "1/2", with: "½"), systemImage: "plus")
+                    .font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 32)
+            }
+            .buttonStyle(.bordered)
+            .tint(.pantryGreen)
+            .accessibilityLabel("Add " + item.replacingOccurrences(of: "1/2", with: "half"))
+        }
+    }
 
     private var cleanedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -848,6 +867,15 @@ private struct ProductSearchChoices: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            let sizes = GroceryParser.milkSuggestions(cleanedQuery)
+            if !sizes.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { sizeButtons(sizes) }.fixedSize(horizontal: true, vertical: false)
+                    VStack(spacing: 8) { sizeButtons(sizes) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 6)
+            }
             ProductSearchGenericRow(query: cleanedQuery, onAdd: onAddGeneric)
 
             if isLoading {
@@ -1148,7 +1176,7 @@ private struct GroceryChecklistRow: View {
                     if let match = pricing.analysis.items.first(where: { $0.item.line == entry.text })?.bestOffer {
                         Text("\(match.totalPrice.formattedCurrency) · \(match.offer.store)")
                             .font(.caption.bold()).foregroundStyle(Color.pantryGreen)
-                        Text(match.offer.notes).font(.caption2).foregroundStyle(.secondary)
+                        Text(String(match.packageCount) + " × " + match.offer.packageDescription + " · " + match.offer.notes).font(.caption2).foregroundStyle(.secondary)
                     } else {
                         Text(pricing.zipCode.isEmpty ? "Choose a ZIP for prices" :
                             (pricing.isRefreshingLivePrices ? "Checking prices…" : "Price unavailable"))
@@ -1808,7 +1836,7 @@ private struct SummaryStrip: View {
                 }
             }
             if !demo {
-                Text("Only matched items are included. Confirm promotions at checkout.")
+                Text(analysis.items.contains { GroceryParser.tokenize($0.item.name).contains("milk") && $0.item.unit == "gal" } ? "Milk defaults to a gallon unless you specify a size. Confirm specials at checkout." : "Only matched items are included. Confirm specials at checkout.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if let savings = analysis.splitSavings {

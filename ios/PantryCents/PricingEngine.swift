@@ -63,7 +63,8 @@ enum PricingEngine {
         var splitTotal = 0.0
         var matchedCount = 0
 
-        for item in items {
+        for original in items {
+            let item = demo ? original : shoppingAmount(original)
             let matches = allOffers
                 .map { matchOffer(item: item, offer: $0) }
                 .filter { $0.score >= 0.18 && $0.packageCount > 0 }
@@ -111,6 +112,36 @@ enum PricingEngine {
         )
     }
 
+    // In the Florida market, compare plain milk by the gallon unless a size is given.
+    static func shoppingAmount(_ item: GroceryItem) -> GroceryItem {
+        guard item.unit == "item", isDairyMilk(item.name) else { return item }
+        return GroceryItem(line: item.line, name: item.name, quantity: item.quantity, unit: "gal",
+                           servingsRequested: item.servingsRequested)
+    }
+
+    private static func isDairyMilk(_ text: String) -> Bool {
+        let tokens = GroceryParser.tokenize(text)
+        return tokens.contains("milk") && tokens.isDisjoint(with: [
+            "almond","soy","coconut","oat","cashew","pea","rice","hemp","flax","plant","macadamia","goat",
+            "powder","powdered","evaporated","condensed","chocolate","strawberry","vanilla","flavored",
+            "creamer","shake","protein","formula","yogurt","candy","bar","cookies","cream","dry","malt","mix"
+        ])
+    }
+
+    private static func compatibleMilk(_ name: String, _ product: String) -> Bool {
+        guard GroceryParser.tokenize(name).contains("milk") else { return true }
+        if isDairyMilk(name) && !isDairyMilk(product) { return false }
+        func fat(_ value: String) -> String? {
+            let v = value.lowercased()
+            for n in ["0","1","2"] where v.range(of: "\\b" + n + "\\s*%", options: .regularExpression) != nil { return n }
+            if v.contains("whole") { return "whole" }
+            if v.contains("skim") || v.contains("nonfat") || v.contains("fat free") { return "0" }
+            return nil
+        }
+        if let requested = fat(name), requested != fat(product) { return false }
+        return true
+    }
+
     static func matchOffer(item: GroceryItem, offer: CatalogOffer) -> MatchedOffer {
         let itemTokens = GroceryParser.tokenize(item.name)
         let haystack = ([offer.product, offer.category] + offer.aliases).joined(separator: " ")
@@ -133,6 +164,7 @@ enum PricingEngine {
         if (offer.notes == "Live provider price" || offer.notes == "Advertised special" || offer.provider == "pantrycents") && !itemTokens.isSubset(of: offerTokens) && !loweredAliases.contains(loweredName) {
             score = 0
         }
+        if !compatibleMilk(item.name, offer.product) { score = 0 }
         let packageCount = packagesNeeded(item: item, offer: offer)
         let totalPrice = (offer.price * 100).rounded() * Double(packageCount) / 100
         return MatchedOffer(
@@ -378,6 +410,7 @@ enum PricingEngine {
     }
 
     private static func productSearchScore(query: String, offer: CatalogOffer) -> Double {
+        guard compatibleMilk(query, offer.product) else { return 0 }
         let queryTokens = GroceryParser.tokenize(query)
         let haystack = ([offer.product, offer.category, offer.store, offer.provider] + offer.aliases)
             .joined(separator: " ")

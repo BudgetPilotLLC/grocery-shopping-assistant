@@ -195,12 +195,12 @@ struct ScanDraft: Equatable, Identifiable {
     func contribution(store: String, day: String, consent: Bool) -> [String: Any]? {
         let name = product.trimmingCharacters(in: .whitespacesAndNewlines)
         let amount = size.replacingOccurrences(of: ",", with: ".")
-        guard consent, deal.isEmpty, !store.isEmpty, let cents, let code = Self.upc(barcode),
+        guard consent, deal.isEmpty, !store.isEmpty, let cents, barcode.isEmpty || Self.upc(barcode) != nil,
               Self.safeLabel(name), name.count <= 120, companion.isEmpty,
               amount.range(of: #"^[0-9]{1,6}(\.[0-9]{1,3})?$"#, options: .regularExpression) != nil,
               let number = Double(amount), number > 0, number <= 999999 else { return nil }
         return ["consent": true, "store": store, "day": day, "source": receipt ? "receipt" : "shelf",
-                "upc": code, "product": name, "size": amount, "unit": unit, "cents": cents]
+                "upc": Self.upc(barcode) ?? "", "product": name, "size": amount, "unit": unit, "cents": cents]
     }
 }
 

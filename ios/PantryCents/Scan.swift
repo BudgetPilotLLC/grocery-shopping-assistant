@@ -206,7 +206,7 @@ struct ScanView: View {
         Section {
             Button("Start new item") { draft = ScanDraft() }
             TextField("Product name", text: $draft.product)
-            TextField("UPC-A or EAN-13 starting with 0", text: $draft.barcode).keyboardType(.numberPad)
+            TextField("Barcode (optional)", text: $draft.barcode).keyboardType(.numberPad)
             Button("Look up UPC in Florida pilot") {
                 Task { await lookup() }
             }.disabled(ScanDraft.upc(draft.barcode) == nil)
@@ -250,7 +250,7 @@ struct ScanView: View {
                     }
                 }
                 if payload == nil { Text(submissionHelp).foregroundStyle(.orange) }
-                Text("Check the product, UPC, package size, date, store and regular price. Exclude coupons, member deals, personal details and multi-item totals.").font(.footnote)
+                Text("Check the product, package size, date, store and regular price. Exclude coupons, member deals, personal details and multi-item totals.").font(.footnote)
                 Toggle("Share this one price for review", isOn: $consent)
                 Text("Supabase receives these fields and source. Approved prices are visible to other users. Price records remain separate from your account after deletion.").font(.caption)
                 Button("Submit price") { Task { await submit() } }
@@ -273,7 +273,7 @@ struct ScanView: View {
         var fields = [String]()
         if store.isEmpty { fields.append("store location") }
         if !draft.product.contains(where: \.isLetter) { fields.append("product name") }
-        if ScanDraft.upc(draft.barcode) == nil { fields.append("valid UPC from the package") }
+        if !draft.barcode.isEmpty && ScanDraft.upc(draft.barcode) == nil { fields.append("correct or clear the optional barcode") }
         if draft.cents == nil { fields.append("price") }
         if (Double(draft.size.replacingOccurrences(of: ",", with: ".")) ?? 0) <= 0 { fields.append("package size") }
         if !fields.isEmpty { return "Needed to submit: " + fields.joined(separator: ", ") + "." }
@@ -439,7 +439,7 @@ private struct WeeklyAds: View {
 
     var body: some View {
         List {
-            Text("Private leads only. Verify the store, package, UPC and restrictions before using a price. These offers do not affect comparisons.")
+            Text("Private leads only. Verify the store, package and restrictions before using a price. These offers do not affect comparisons.")
                 .font(.footnote)
             if failed { Text("Could not load ads. Check your sign-in and refresh.").foregroundStyle(.red) }
             if rows.isEmpty && !busy && !failed { Text("No current ads on this page.") }
@@ -615,14 +615,14 @@ private struct ReceiptInbox: View {
                     Text(row.product + " " + row.hint + String(format: " $%.2f", Double(row.cents)/100))
                     if row.conditional { Text(row.deal == "free" || row.deal == "bogo" ? "Promotion only. Excluded from regular prices." : "Possible discount or multi-buy. Dismiss unless verified.").foregroundStyle(.orange) }
                     TextField("Product", text: $draft.product)
-                    TextField("UPC", text: $draft.barcode).keyboardType(.numberPad)
+                    TextField("UPC (optional)", text: $draft.barcode).keyboardType(.numberPad)
                     TextField("Package size", text: $draft.size).keyboardType(.decimalPad)
                     Picker("Unit", selection: $draft.unit) {
                         ForEach(["ct","oz","fl oz","lb","g","kg","ml","l","gal"], id: \.self) { Text($0) }
                     }
                     Toggle("Verified product, package and regular single-item price", isOn: $verified)
                     Button("Confirm match and submit price") { Task { await decide(row, true) } }
-                        .disabled(row.cents == 0 || row.deal == "bogo" || !verified || ScanDraft.upc(draft.barcode) == nil || draft.product.isEmpty || draft.size.isEmpty)
+                        .disabled(row.cents == 0 || row.deal == "bogo" || !verified || (!draft.barcode.isEmpty && ScanDraft.upc(draft.barcode) == nil) || draft.product.isEmpty || draft.size.isEmpty)
                     Button("Dismiss item", role: .destructive) { Task { await decide(row, false) } }
                     Button("Cancel") { selection = nil }
                     Text(error)

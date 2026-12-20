@@ -47,7 +47,7 @@ export function startReview(root,key){
        const card=document.createElement('article')
        const title=document.createElement('strong')
        title.textContent=money(row.cents)+' · '+row.product
-       const details=[stores.get(row.store)||row.store,row.size+' '+row.unit,'UPC '+row.upc,row.source,row.day,row.conditions].filter(Boolean).join(' · ')
+       const details=[stores.get(row.store)||row.store,row.size+' '+row.unit,row.upc?'UPC '+row.upc:'Matched by product and size',row.source,row.day,row.conditions].filter(Boolean).join(' · ')
        const info=document.createElement('p')
        info.textContent=details
        card.append(title,info)

@@ -28,7 +28,9 @@ export function audit(rows,approved={},now=Date.now()){
  const review=[]
  for(const r of rows??[]){
    if(!stores.includes(r.store_key)) continue
-   const item=lookup.get(r.upc), key=r.store_key+'|'+item
+   const description=[r.product_name?.trim(),Number(r.package_qty),r.package_unit].join(' ').toLowerCase()
+   const item=lookup.get(r.upc)??(!r.upc?items.find(name=>name.toLowerCase()===description):undefined)
+   const key=r.store_key+'|'+item
    const start=Date.parse(r.captured_at),end=Date.parse(r.expires_at)
    if(!item){review.push({store:r.store_key,upc:r.upc,name:r.product_name,qty:r.package_qty,unit:r.package_unit});continue}
    const p=index.get(key)
@@ -47,7 +49,7 @@ async function live(){
  const rows=[]
  for(let offset=0;offset<10000;){
    const url=new URL('https://lrrzzznsdgclfdmdrsxp.supabase.co/rest/v1/fl_current_prices')
-   url.search=new URLSearchParams({store_key:'in.('+stores.join(',')+')',order:'store_key,upc',limit:500,offset})
+   url.search=new URLSearchParams({store_key:'in.('+stores.join(',')+')',order:'store_key,upc,product_name,package_qty,package_unit',limit:500,offset})
    const response=await fetch(url,{headers:{apikey,Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)})
    if(!response.ok)throw Error('Price view HTTP '+response.status)
    const page=await response.json()

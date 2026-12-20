@@ -11,7 +11,7 @@ The email option can create a new account after confirmation. Signing up
 does not grant reviewer access. Use Refresh access after an operator
 transfers the reviewer role to the verified account in pc_pricing.reviewers. The server checks the Supabase session, user ID and
 verified email. The live pending queue and unexpired approvals are paged 50
-at a time. Verify the product, branch, UPC, size, date and regular price
+at a time. Verify the product, branch, UPC if present, size, date and regular price
 before confirming. Reject inaccurate or sensitive entries. Withdraw an
 unexpired approval to remove it from current comparisons. Exact recent repeat receipts can publish automatically. See below. If a request times out check both lists before retrying.
 
@@ -23,8 +23,7 @@ is required.
 
 iPhone receipt photos and full OCR stay on device. Printed codes must pass
 UPC validation. Check the detected date and location. Missing sizes can be
-looked up by UPC using current reviewed records. Missing barcodes need
-manual input or a package scan. Exclude coupons, fees and multipacks.
+looked up by UPC using current reviewed records. Without a barcode, verify the exact product name, variant, size and unit at the branch. Exclude coupons, fees and multipacks.
 Confirm each batch before sharing. Duplicate UPCs are omitted from batch
 sharing. Confirmed lines are removed and the first failed submission stops
 the batch, leaving remaining lines for review. Existing daily limits apply.
@@ -32,7 +31,7 @@ the batch, leaving remaining lines for review. Existing daily limits apply.
 ## Automatic repeats
 
 A new receipt observed within 48 hours can publish immediately if it matches
-a still-current human-approved receipt for the same branch, barcode, name,
+a still-current human-approved receipt for the same branch, barcode when present, name,
 package and cents. A conflicting active observation blocks this shortcut.
 An automatic repeat cannot authorize later repeats. Withdrawing the human
 approval also withdraws its linked repeats. A matching price is a consistency

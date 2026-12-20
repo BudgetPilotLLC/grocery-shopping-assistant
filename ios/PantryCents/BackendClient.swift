@@ -264,7 +264,9 @@ struct LocalBranch: Decodable, Equatable, Identifiable {
 }
 
 struct LocalPrice: Decodable {
-    let store_key, banner, zip, upc, product_name, package_unit, source, captured_at, expires_at: String
+    let store_key, banner, zip: String
+    let upc: String?
+    let product_name, package_unit, source, captured_at, expires_at: String
     let price, package_qty: Double
 
     func offer(at branch: LocalBranch, shoppingZIP: String, now: Date = .now) -> CatalogOffer? {
@@ -275,12 +277,13 @@ struct LocalPrice: Decodable {
               store_key == branch.id, banner == branch.banner, zip == branch.zip,
               let market = LocalBranch.market(shoppingZIP), market == LocalBranch.market(zip),
               price > 0, package_qty > 0, ["weekly_ad","receipt","shelf"].contains(source) else { return nil }
+        let identity = upc.flatMap { $0.isEmpty ? nil : $0 } ?? [product_name.lowercased(), String(package_qty), package_unit].joined(separator: "|")
         let label = source == "weekly_ad" ? "Advertised special" : "Verified price"
         return CatalogOffer(store: banner, product: product_name, category: "", aliases: [product_name],
             sizeQuantity: package_unit == "ml" ? package_qty / 29.5735295625 : (package_unit == "l" ? package_qty * 1000 / 29.5735295625 : package_qty),
             sizeUnit: ["fl oz","ml","l"].contains(package_unit) ? "fl_oz" : package_unit,
             packageDescription: "\(package_qty.formatted()) \(package_unit)", price: price, servings: 0,
-            url: "", affiliateURL: "", storeProductID: store_key + ":" + upc, provider: "pantrycents",
+            url: "", affiliateURL: "", storeProductID: store_key + ":" + identity, provider: "pantrycents",
             lastUpdated: captured_at, zip: shoppingZIP, notes: label + " · " + branch.address, validUntil: expiry)
     }
 }
