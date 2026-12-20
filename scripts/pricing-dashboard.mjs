@@ -20,7 +20,7 @@ export function render(a,ads,today,key=''){
  const security=key?"connect-src "+origin+"; script-src 'sha256-"+hash+"'; ":''
 
  const pairs=a?.pairs??audit(null).pairs
- const labels=['Walmart · 4588','ALDI · John Young Pkwy','Walmart · 4425']
+ const labels=['Walmart · 4588','ALDI · John Young Pkwy','Walmart · 4425','Publix · 405','Sam’s Club · 6218']
  const count=(s,k)=>pairs.filter(p=>p.store===s&&p.status===k).length
  const table=(heads,rows)=>'<div><table><thead><tr>'+heads.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
  const cards=[['Verified pairs',a?a.verified+' / '+a.targets:'—'],['Comparable baskets',a?a.comparable+' / '+a.baskets.length:'—'],['Unmatched lines',a?.review.length],['Ad leads',ads?.all.length]]
@@ -38,7 +38,7 @@ ${key?`<h1>Price review</h1><p>Live Supabase queue · Reviewer access only · 15
 <p>Audit snapshot · ${esc(a?.asOf??'Unavailable')} · ${esc(a?.source??'No export')}<br><small>Historical counts only. Recheck expiry before using a price. A dash means no data.</small></p>
 <section>${cards.map(([k,v])=>'<article>'+k+'<strong>'+esc(v)+'</strong></article>').join('')}</section>
 <h2>Store coverage</h2>${table(['Store','Verified','Missing','Expired','Review','Conflict'],stores.map((s,i)=>[labels[i],...['verified','missing','expired','review','conflict'].map(k=>a?count(s,k):null)]))}
-<details><summary>Inspect the 50-product basket</summary>${table(['Item',...labels],pairs.filter(p=>p.store===stores[0]).map(p=>[p.item,...stores.map(s=>pairs.find(q=>q.store===s&&q.item===p.item)?.status)]))}</details>
+<details><summary>Inspect the 100-product basket</summary>${table(['Item',...labels],pairs.filter(p=>p.store===stores[0]).map(p=>[p.item,...stores.map(s=>pairs.find(q=>q.store===s&&q.item===p.item)?.status)]))}</details>
 <details><summary>Unmatched products for review</summary>${table(['Store','Product','UPC','Size','Unit'],(a?.review??[]).map(r=>[r.store,r.name,r.upc,r.qty,r.unit]))}</details>
 <h2>Free circulars · ${esc(today)}</h2><p>Private leads only. Confirm store, dates, terms and display rights before publishing.</p>
 ${ads?table(['Retailer','Active, checked today','Needs recheck','Upcoming'],['Publix','ALDI','Walmart',"Sam’s Club".replace('’',"'"),'Winn-Dixie'].map(b=>{const rows=ads.all.filter(r=>r.banner===b);return [b,rows.filter(r=>r.starts<=today&&r.checked===today).length,rows.filter(r=>r.starts<=today&&r.checked!==today).length,rows.filter(r=>r.starts>today).length]})):'Queue unavailable'}

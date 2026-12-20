@@ -9,8 +9,8 @@ import {parse,collect,flyerWindows} from '../scripts/collect-ads.mjs'
 test('unavailable differs from confirmed empty',()=>{
  assert.equal(audit(null).verified,null)
  assert.equal(audit([]).verified,0)
- assert.equal(new Set(baskets.flat()).size,50)
- assert.equal(audit([]).pairs.length,150)
+ assert.equal(new Set(baskets.flat()).size,100)
+ assert.equal(audit([]).pairs.length,500)
 })
 test('only reviewed package matches count and two complete stores qualify',()=>{
  const approved={},rows=[]
@@ -115,5 +115,6 @@ test('audit accepts exact reviewed names with the correct pack and no UPC',()=>{
  const run=r=>audit([r],{},Date.parse('2026-12-18Z')).verified
  assert.equal(run(row),1)
  assert.equal(run({...row,product_name:'almond milk'}),0)
- assert.equal(run({...row,package_qty:0.5}),0)
+ assert.equal(run({...row,package_qty:0.5}),1)
+ assert.equal(run({...row,package_qty:0.75}),0)
 })

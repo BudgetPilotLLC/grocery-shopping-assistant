@@ -5,13 +5,13 @@ import {audit} from '../scripts/pricing-audit.mjs'
 test('missing snapshots stay unknown',()=>{
  const html=render(null,null,'2026-12-18')
  assert.match(html,/Queue unavailable/)
- assert.equal(html.match(/<td>unavailable/g).length,150)
+ assert.equal(html.match(/<td>unavailable/g).length,500)
 })
 test('zero coverage is explicit and input cannot inject markup or private fields',()=>{
  const a=audit([])
  a.review.push({name:'<script>bad()</script>',email:'PRIVATE_EMAIL'})
  const html=render(a,{all:[]},'2026-12-18')
- assert.match(html,/0 \/ 150/)
+ assert.match(html,/0 \/ 500/)
  assert.match(html,/&lt;script&gt;/)
  assert.doesNotMatch(html,/PRIVATE_EMAIL|<script>/)
 })

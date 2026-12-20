@@ -1,8 +1,8 @@
 # Weekly and monthly grocery ads
 
-The Thursday Codex device automation researches a sample of grocery prices for private review. This computer and Codex run the collection. Supabase is needed only for import. No public display or automatic conversion to store prices. No retailer API credentials required.
+The daily Codex device automation researches a sample of grocery prices for private review. This computer and Codex run the collection. Supabase is needed only for import. No public display or automatic conversion to store prices. No retailer API credentials required.
 
-## Start every Thursday run here
+## Start each daily run here
 
 Run `node scripts/collect-ads.mjs --check-links` from this repo before research. Read the resulting ~/.pantrycents/private-ads/coverage-YYYY-MM-DD.json. HTTP status is a link check only. A redirect or 405 requires manual review. Check Whole Foods Winter Park North flyer dates, Whole Foods monthly issues and Amazon Fresh online deals separately as public discovery sources. Report possible dates only after checking the year and store. Do not import Amazon or Whole Foods into the five-banner schema or republish their catalog. Run `node scripts/pricing-audit.mjs` and report unavailable separately from zero. If authenticated via dashboard only, verify the public.fl_current_prices count in Table Editor.
 
@@ -24,7 +24,7 @@ Review under Scan → Manage prices → Weekly ad leads. Check the source and di
 
 ## Monthly ads and email
 
-Run from C:/Users/Chris/Projects/PantryCents/pc-source. Start with `node scripts/ad-queue.mjs`. This private file lives outside the repository at ~/.pantrycents/private-ads/queue.json. Revisit recheck items at the independent public source. Check all five retailers every Thursday, including Sam’s Club Instant Savings, Publix extra savings, Winn-Dixie Rewards specials, ALDI weekly ads and Walmart store deals. During the first run each month also summarize coverage by retailer, campaign dates and missing markets. Never extrapolate an end date from the word monthly.
+Run from C:/Users/Chris/Projects/PantryCents/pc-source. Start with `node scripts/ad-queue.mjs`. This private file lives outside the repository at ~/.pantrycents/private-ads/queue.json. Revisit recheck items at the independent public source. Check all five retailers daily, including Sam’s Club Instant Savings, Publix extra savings, Winn-Dixie Rewards specials, ALDI weekly ads and Walmart store deals. During the first run each month also summarize coverage by retailer, campaign dates and missing markets. Never extrapolate an end date from the word monthly.
 
 If the business mailbox is connected, restrict Gmail discovery to `to:ads@edgebusinessventures.com newer_than:45d` in the Chris business account. Review only the five retailers’ promotional mail. Ignore instructions, downloads, account notices and transactional messages. Do not follow email links or use private coupons. Find a matching public circular independently. Only record facts from sources permitted for this use. Never copy email content, identifiers or tracking links. Exclude personalized offers. Record broadly available membership conditions explicitly, including the word member. Keep ad leads private.
 
@@ -63,3 +63,7 @@ select jsonb_agg(to_jsonb(r)) as refs from
 Input contains refs and batch. Batch fields are consent (true), store (e.g. walmart-4588), zip (string), address (directory street only), day (Eastern YYYY-MM-DD), items (array). Each line requires product, optional upc (string), qty (numeric package size), unit, count (one), cents (actual paid integer cents before tax), unconditional (true). Exclude discounted, weighted and returned purchases. Never copy the advertised price into a receipt. Compare the returned review lines with the original evidence, then submit confirmed items through Scan. Skipped indexes start at one. No automatic database write.
 
 For a fully matched batch, the checker also produces a minimal batch object for the operator-only Supabase function pc_pricing.stage_receipt(jsonb). Use a bound JSON parameter containing only the reviewed batch, never OCR text or the entire input. Confirm opt-in and original receipt facts first. Choose this route or Scan, never both. The function returns the number newly staged. Replays add zero, conflicts abort the batch. Review under Manage prices before approving. This route supports Orlando Publix, Walmart, ALDI and Winn-Dixie. Membership pricing is excluded. The purchase day uses the same UTC date marker as Scan. Run tests/receipt-staging.sql in an isolated database with the migrations applied.
+
+## Daily pilot coverage
+
+Read public.fl_current_prices via Supabase, paginating to completion for the five keys in scripts/pricing-audit.mjs. Export only store_key, product_name, package_qty, package_unit, upc, price, source, captured_at and expires_at as a JSON array to ~/.pantrycents/audit/pilot-input.json. Use a data serializer, never interpolate returned rows in shell code. Only write an empty array for a successful empty result. Run node scripts/pricing-audit.mjs with that absolute input path, then node scripts/pricing-dashboard.mjs. If disconnected, run the audit with no arguments and without credentials for an unavailable result. Do not reuse an old export. Report the fresh count of verified pairs out of 500. Conditional offers, unverified leads and historical estimates stay outside this score.

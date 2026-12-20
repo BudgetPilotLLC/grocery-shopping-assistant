@@ -1286,6 +1286,28 @@ private struct EmptyChecklistView: View {
     }
 }
 
+private struct ReceiptHistory: View {
+    @Bindable var model: PantryViewModel
+
+    var body: some View {
+        DisclosureGroup("Past receipt prices", isExpanded: $model.showHistory) {
+            Text("Estimates from the last 30 days. Excluded from totals and savings.")
+                .font(.footnote)
+            if model.history.isEmpty { Text("No past prices available for these stores.") }
+            ForEach(Array(model.history.prefix(30).enumerated()), id: \.offset) { _, row in
+                VStack(alignment: .leading) {
+                    Text(row.product_name + " · " + row.package_qty.formatted() + " " + row.package_unit)
+                    Text(row.banner + " · " + String(row.captured_at.prefix(10)) + " · " + row.price.formatted(.currency(code: "USD")))
+                        .font(.caption)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .task(id: model.showHistory) {
+            if model.showHistory { await model.loadHistory() }
+        }
+    }
+}
+
 private struct CompareView: View {
     @Bindable var model: PantryViewModel
     let account: AccountViewModel
@@ -1294,6 +1316,7 @@ private struct CompareView: View {
         ScrollView {
             VStack(spacing: 16) {
                 if !model.isDemoPricing { LivePricePanel(model: model) }
+                if !model.isDemoPricing { ReceiptHistory(model: model) }
                 Button(model.comparingBasket ? "Checking…" : "Check basket total") {
                     Task {
                         await model.compareBasket(session: account.activeSession, configuration: account.configuration)

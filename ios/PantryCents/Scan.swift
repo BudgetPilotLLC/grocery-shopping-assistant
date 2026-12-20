@@ -2,6 +2,8 @@ import SwiftUI
 import Vision
 import VisionKit
 import PhotosUI
+import PDFKit
+import UniformTypeIdentifiers
 import AVFoundation
 
 private struct ScanSetup: Decodable {
@@ -67,6 +69,7 @@ struct ScanView: View {
     @State private var cameraIntent: ScanAuthorization?
     @State private var camera = false
     @State private var receiptMode = true
+    @State private var importingPDF = false
     @State private var photo: PhotosPickerItem?
     @State private var privateScan = false
     @State private var summary = ""
@@ -140,6 +143,34 @@ struct ScanView: View {
                 cameraIntent = nil
             }.ignoresSafeArea()
         }
+        .fileImporter(isPresented: $importingPDF, allowedContentTypes: [.pdf]) { result in
+            guard case let .success(url) = result, isCurrentUser, receiptMode, !busy else { return }
+            let capture = intent
+            Task {
+                busy = true
+                defer { busy = false }
+                guard url.startAccessingSecurityScopedResource() else {
+                    message = "Could not access that file."
+                    return
+                }
+                defer { url.stopAccessingSecurityScopedResource() }
+                guard let bytes = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                      bytes <= 15000000, let pdf = PDFDocument(url: url), !pdf.isLocked,
+                      (1...8).contains(pdf.pageCount) else {
+                    message = "Choose an unlocked receipt PDF up to 8 pages and 15 MB."
+                    return
+                }
+                var images: [UIImage] = []
+                for index in 0..<pdf.pageCount {
+                    guard let page = pdf.page(at: index) else {
+                        message = "Could not read every page."
+                        return
+                    }
+                    images.append(page.thumbnail(of: CGSize(width: 1400, height: 2000), for: .cropBox))
+                }
+                await read(images, capture: capture)
+            }
+        }
         .onChange(of: photo) { _, choice in
             guard let choice, isCurrentUser else { return }
             let capture = intent
@@ -196,6 +227,9 @@ struct ScanView: View {
                 Label(receiptMode && !privateScan ? "Upload from photos" : "Choose a photo", systemImage: "photo")
             }
             if receiptMode {
+                Button { importingPDF = true } label: {
+                    Label("Import receipt PDF", systemImage: "doc.text")
+                }
                 Button(privateScan ? "Switch to price sharing" : "Scan privately instead") { privateScan.toggle() }
                     .font(.footnote)
             }

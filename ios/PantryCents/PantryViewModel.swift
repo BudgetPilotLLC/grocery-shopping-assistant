@@ -17,7 +17,7 @@ final class PantryViewModel {
         didSet {
             guard zipCode != oldValue else { return }
             branches = []
-            localPrices = []
+            history = []; showHistory = false; localPrices = []
             preferred = UserDefaults.standard.dictionary(forKey: preferenceKey) as? [String:String] ?? [:]
             PantryStorage.saveZipCode(zipCode)
             invalidateLivePrices()
@@ -244,6 +244,8 @@ final class PantryViewModel {
     }
 
     private(set) var branches: [LocalBranch] = []
+    var showHistory = false
+    private(set) var history: [LocalPrice] = []
     private var localPrices: [LocalPrice] = []
     private var preferred = [String:String]()
     private var preferenceKey: String { "PantryCents.branches." + (activeUserID ?? "") + "." + zipCode }
@@ -259,6 +261,16 @@ final class PantryViewModel {
         return options.first { $0.id == preferred[banner] } ??
             options.first { $0.zip == zipCode } ??
             options.first { branch in localPrices.contains { $0.store_key == branch.id } } ?? options.first
+    }
+
+    @MainActor
+    func loadHistory() async {
+        let request = refreshID
+        let rows: [LocalPrice]? = try? await backendClient.localRows("fl_receipt_history", zip: zipCode)
+        guard request == refreshID, showHistory else { return }
+        history = (rows ?? []).filter { row in
+            selectedStoreList.contains(row.banner) && chosenBranch(row.banner)?.id == row.store_key
+        }
     }
 
     func choose(_ branch: LocalBranch) {
@@ -308,10 +320,12 @@ final class PantryViewModel {
                 let prices: [LocalPrice] = try await client.localRows("fl_current_prices", zip: zipCode)
                 guard current() else { return }
                 localPrices = prices
+                history = []
+                if showHistory { await loadHistory() }
             } catch {
                 guard current() else { return }
                 localFailed = true
-                localPrices = []
+                history = []; showHistory = false; localPrices = []
             }
         }
         let stores = selectedStoreList
@@ -449,7 +463,7 @@ final class PantryViewModel {
         isSyncing = false
         cloudSnapshot = nil
         cached = [:]
-        localPrices = []
+        history = []; showHistory = false; localPrices = []
         branches = []
         preferred = [:]
         activeUserID = nil
