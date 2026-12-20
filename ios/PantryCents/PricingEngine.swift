@@ -2,7 +2,7 @@ import Foundation
 
 enum PricingEngine {
     static let defaultStores = ["Amazon", "Amazon Fresh", "Publix", "Aldi", "Sam's Club", "Kroger"]
-    static let liveOnlyStores = ["Publix", "Walmart", "ALDI", "Winn-Dixie", "Sam's Club", "Kroger"]
+    static let liveOnlyStores = ["Amazon Fresh", "Whole Foods Market", "Publix", "Walmart", "ALDI", "Winn-Dixie", "Sam's Club", "Kroger"]
 
     private static let weightToOunces = [
         "oz": 1.0,

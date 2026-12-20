@@ -47,6 +47,29 @@ export function flyerWindows(html,today){
  }
  return [...windows]
 }
+export function freshLeads(html){
+ const clean=html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,'').replace(/<[^>]+>/g,' ').replace(/&#x27;/g,"'").replace(/&amp;/g,'&').replace(/\s+/g,' ')
+ const leads=new Map()
+ for(const m of clean.matchAll(/\$(\d{1,3})\.(\d\d) \$ \1 \. \2 ([A-Za-z][^$<>@]{5,220}?)(?= \$\d+\.\d\d \$ )/g)){
+   const product=m[3].split('|')[0].trim(),cents=Number(m[1]+m[2])
+   if(!cents||product.length>120||!/\b\d+(?:\.\d+)? (?:oz|ounces?|ct|count|lb|pounds?|fl oz)\b/i.test(product)||/personalized|coupon|subscribe|delivery to|\d{7}/i.test(product))continue
+   leads.set(product,{product,cents,scope:'Unverified delivery area and dates'})
+   if(leads.size>=50)break
+ }
+ return [...leads.values()]
+}
+export function wholeFoodsDeals(html,today){
+ const windows=flyerWindows(html,today)
+ const text=html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ')
+ const out=[]
+ for(const m of text.matchAll(/Valid (\d\d?\/\d\d?) - (\d\d?\/\d\d?) Exp\. [\d/]+ Sale Bug ([A-Za-z -]{3,90}) \* \$(\d+\.\d\d)(\/lb| ea) with Prime \$(\d+\.\d\d)\5 \$(\d+\.\d\d)(?:\/lb)?(?= (?:View All|Valid|$))/g)){
+   const win=windows.find(w=>w.slice(5,10).replace('-','/')===m[1]&&w.slice(-5).replace('-','/')===m[2])
+   if(!win||/ or |select|all |assorted/i.test(m[3])||+m[4]>+m[6]||+m[6]>+m[7])continue
+   const [starts,ends]=win.split(' through ')
+   out.push({banner:'Whole Foods Market',market:'Orlando',product:m[3],pack:m[5]==='/lb'?'1 lb':'1 ct',cents:Math.round(+m[6]*100),terms:'Winter Park North 10580. Public sale. Prime member $'+m[4]+m[5]+'. Regular $'+m[7]+m[5],audience:'public',source_url:sources['Whole Foods Winter Park North'],starts,ends,checked:today})
+ }
+ return out
+}
 export function collect(dir,today){
  const inbox=join(dir,'reviewed')
  mkdirSync(inbox,{recursive:true})
@@ -67,7 +90,7 @@ export function collect(dir,today){
  renameSync(tmp,file)
  return {today,files:pending.length,received:batch.length,staged:all.length,ready:ready.length,
    upcoming:all.filter(r=>r.starts>today).length,recheck:all.filter(r=>r.starts<=today&&r.checked!==today).length,
-   retailers:Object.keys(sources).map(banner=>({banner,url:sources[banner],ready:ready.filter(r=>r.banner===banner).length}))}
+   retailers:Object.keys(sources).map(banner=>({banner,url:sources[banner],ready:ready.filter(r=>r.banner===(banner==='Amazon Fresh online'?'Amazon Fresh':banner==='Whole Foods Winter Park North'?'Whole Foods Market':banner)).length}))}
 }
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York'}).format(new Date())
@@ -78,9 +101,15 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
    await Promise.all(report.retailers.map(async row=>{
      try{
        const flyer=row.banner==='Whole Foods Winter Park North'
-       const response=await fetch(row.url,{method:flyer?'GET':'HEAD',redirect:'manual',signal:AbortSignal.timeout(8000)})
+       const response=await fetch(row.url,{method:flyer||row.banner.startsWith('Amazon Fresh')||row.banner==='Whole Foods monthly'?'GET':'HEAD',redirect:'manual',signal:AbortSignal.timeout(8000)})
        row.http=response.status
-       if(flyer&&response.ok)row.possibleWindows=flyerWindows(await response.text(),today)
+       if(flyer&&response.ok){
+         const html=await response.text()
+         row.possibleWindows=flyerWindows(html,today)
+         row.candidates=wholeFoodsDeals(html,today)
+       }else if(row.banner==='Amazon Fresh online'&&response.ok){
+         row.discoveryOnly=freshLeads(await response.text())
+       }else await response.body?.cancel()
      }catch{row.http='unavailable'}
    }))
  }

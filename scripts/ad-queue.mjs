@@ -5,7 +5,7 @@ import {join,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 
 const domains = new Map([
-  ['Publix','publix.com'], ['Walmart','walmart.com'], ['ALDI','aldi.us'],
+  ['Amazon Fresh','amazon.com'],['Whole Foods Market','wholefoodsmarket.com'],['Publix','publix.com'], ['Walmart','walmart.com'], ['ALDI','aldi.us'],
   ['Winn-Dixie','winndixie.com'], ["Sam's Club",'samsclub.com']
 ])
 function day(s) {
@@ -38,9 +38,14 @@ export function stage(previous, batch, today) {
           throw Error('Unsafe or invalid offer text')
       }
       const u=new URL(source_url)
-      if (u.protocol!=='https:' || ![domains.get(banner),'www.'+domains.get(banner)].includes(u.host)
+      const approvedSource = (banner==='Amazon Fresh' && source_url==='https://www.amazon.com/fmc/deals?almBrandId=QW1hem9uIEZyZXNo') ||
+        (banner==='Whole Foods Market' && source_url==='https://www.wholefoodsmarket.com/sales-flyer?store-id=10580')
+      if (banner==='Amazon Fresh' && !approvedSource) throw Error('Use the Fresh deals page')
+      const publicWithPrime = banner==='Whole Foods Market' && /^Winter Park North 10580\. Public sale\. Prime member \$[0-9]+\.[0-9]{2}(?: ea|\/lb)\. Regular \$[0-9]+\.[0-9]{2}(?: ea|\/lb)$/.test(terms)
+      if (/\bprime\b/i.test(terms) && audience!=='member' && !publicWithPrime) throw Error('Prime deals require member terms')
+      if (!approvedSource && (u.protocol!=='https:' || ![domains.get(banner),'www.'+domains.get(banner)].includes(u.host)
           || u.origin+u.pathname!==source_url || u.username || u.password || !/^\/[a-zA-Z0-9/_-]*$/.test(u.pathname)
-          || source_url.length>500 || /unsubscribe|login|account|[a-z0-9]{24}/i.test(u.pathname))
+          || source_url.length>500 || /unsubscribe|login|account|[a-z0-9]{24}/i.test(u.pathname)))
         throw Error('Use a canonical public retailer page')
       const id=JSON.stringify([banner,market,product.trim().toLowerCase(),pack.trim().toLowerCase(),starts])
       const row={banner,market,product:product.trim(),pack:pack.trim(),cents,terms:terms.trim(),source_url,starts,ends,checked,audience}

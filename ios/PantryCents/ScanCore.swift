@@ -289,3 +289,57 @@ enum ScanReader {
         }.joined(separator: "\n")
     }
 }
+
+struct DeliveryLine: Codable {
+    let banner, zip, purchased, product, pack, basis: String
+    let quantity, line_cents, unit_cents: Int
+    let review: Bool
+    var draft: ScanDraft {
+        ScanDraft(product: product, price: String(format: "%d.%02d", unit_cents/100, unit_cents%100), receipt: true)
+    }
+    static func recognizes(_ text: String) -> Bool {
+        text.localizedCaseInsensitiveContains("items in your order") || text.localizedCaseInsensitiveContains("order details")
+    }
+    static func parse(_ text: String) -> [Self] {
+        let clean = text.replacingOccurrences(of: "\r", with: "")
+        guard let marker = clean.range(of: "items in your order", options: .caseInsensitive) else { return [] }
+        let header = String(clean[..<marker.lowerBound])
+        let body = String(clean[marker.upperBound...])
+        let fresh = header.range(of: #"(?im)(?:^|order details\s+)(?:amazon )?fresh\s*$"#, options:.regularExpression) != nil
+        let whole = header.localizedCaseInsensitiveContains("Whole Foods Market")
+        guard fresh != whole,
+              let day = header.firstMatch(of: #/(?i)ordered +([A-Za-z]+ [0-9]{1,2}, 20[0-9]{2})/#),
+              let location = header.firstMatch(of: #/(?i)\bFL +([0-9]{5})\b/#),
+              let subtotal = header.firstMatch(of: #/(?i)subtotal:?\s*\$([0-9]+\.[0-9]{2})/#),
+              let count = body.firstMatch(of: #/^\s*\(([0-9]+)\)/#) else { return [] }
+        let date = DateFormatter()
+        date.locale = Locale(identifier:"en_US_POSIX")
+        date.timeZone = TimeZone(identifier:"America/New_York")
+        date.dateFormat = "MMMM d, yyyy"
+        guard let d = date.date(from:String(day.1)), d <= Date() else { return [] }
+        date.dateFormat = "yyyy-MM-dd"
+        var rows = [Self]()
+        var pending: (String,Int)?
+        for line in body.split(whereSeparator: \.isNewline).map({String($0).trimmingCharacters(in:.whitespaces)}) {
+            if let item = line.firstMatch(of: #/^(.+?)\s*\$([0-9]{1,4}\.[0-9]{2})$/#) {
+                guard pending == nil, let cents = Int(item.2.replacingOccurrences(of:".",with:"")), cents > 0 else { return [] }
+                let name = String(item.1.prefix(80)).trimmingCharacters(in:.whitespaces)
+                guard name.count > 1, ScanDraft.safeLabel(name) else { return [] }
+                pending = (name,cents)
+            } else if let q = line.firstMatch(of: #/(?i)^qty:?\s*([0-9]{1,2})$/#) {
+                guard let (name,total) = pending, let n=Int(q.1), n>0, total>=n else { return [] }
+                let pack = name.firstMatch(of: #/(?i)\b[0-9]+(?:\.[0-9]+)?\s*(?:fl oz|oz|lb|count|ct|gal|ml)\b/#)
+                rows.append(Self(banner: fresh ? "Amazon Fresh":"Whole Foods Market", zip:String(location.1), purchased:date.string(from:d), product:name, pack:pack.map {String($0.0)} ?? "Size unconfirmed", basis:"ordered package",quantity:n,line_cents:total,unit_cents:(total+n/2)/n,review:true))
+                pending = nil
+            } else if line.lowercased().hasPrefix("weight:") {
+                guard let last=rows.popLast(), let weight=line.firstMatch(of:#/(?i)weight:\s*([0-9.]+) lb\s*\(\$([0-9]+\.[0-9]{2})\/lb\)/#),
+                      let lb=Double(weight.1), let price=Int(weight.2.replacingOccurrences(of:".",with:"")), price>0,
+                      abs(lb*Double(price)-Double(last.line_cents)) <= 1 else { return [] }
+                rows.append(Self(banner:last.banner,zip:last.zip,purchased:last.purchased,product:last.product,pack:String(weight.1)+" lb total",basis:"lb",quantity:last.quantity,line_cents:last.line_cents,unit_cents:price,review:false))
+            }
+        }
+        guard pending == nil, rows.reduce(0,{$0+$1.quantity}) == Int(count.1),
+              rows.reduce(0,{$0+$1.line_cents}) == Int(subtotal.1.replacingOccurrences(of:".",with:"")) else { return [] }
+        return rows
+    }
+}

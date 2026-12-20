@@ -353,7 +353,13 @@ struct ScanView: View {
     private func parse(_ text: String, capture: ScanAuthorization) async {
         guard isCurrentUser, capture.user == scanOwner, !Task.isCancelled,
               let session = account.activeSession else { return }
-        let rows = ScanDraft.lines(text).filter { $0.matchingItem != nil }
+        let isOrder = DeliveryLine.recognizes(text)
+        let orders = isOrder ? DeliveryLine.parse(text) : []
+        if isOrder && orders.isEmpty {
+            message = "Couldn’t verify this order. Include every page with the item count and subtotal."
+            return
+        }
+        let rows = (isOrder ? orders.map { $0.draft } : ScanDraft.lines(text)).filter { $0.matchingItem != nil }
         guard !rows.isEmpty else { message = "No groceries found. Try a clearer photo."; return }
         let next = ScanDraft.shoppingList(model.listEntries, adding: rows)
         guard next.count <= PantryInput.maxGroceryListItems else {
@@ -365,6 +371,22 @@ struct ScanView: View {
         guard isCurrentUser, !Task.isCancelled else { return }
         guard capture.permitsSharing(activeUser: owner, enabled: !privateScan) else {
             summary = synced ? "List updated" : "List saved on device. Sync pending."
+            return
+        }
+        if isOrder {
+            guard let root = account.configuration.supabaseURL, account.activeSession?.userID == session.userID else { return }
+            var request = URLRequest(url:root.appendingPathComponent("rest/v1/personal_grocery_history"))
+            request.httpMethod = "POST"
+            request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            request.setValue("Bearer " + session.accessToken,forHTTPHeaderField:"Authorization")
+            request.setValue(account.configuration.supabaseAnonKey,forHTTPHeaderField:"apikey")
+            request.setValue("resolution=ignore-duplicates,return=minimal",forHTTPHeaderField:"Prefer")
+            do {
+                request.httpBody = try JSONEncoder().encode(orders)
+                let (_,result) = try await URLSession.shared.data(for:request)
+                guard (result as? HTTPURLResponse)?.statusCode == 201 else { throw URLError(.badServerResponse) }
+                summary = "Upload complete"
+            } catch { message = "List updated. Couldn’t save private history. Try importing again." }
             return
         }
         if setup.stores.isEmpty { await connect() }

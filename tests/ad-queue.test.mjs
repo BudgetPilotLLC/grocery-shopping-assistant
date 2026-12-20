@@ -25,3 +25,10 @@ test('exclude personalized, untrusted and invalid records',()=>{
   const row={...ad,terms:'Member price',audience:'member',body:'ignored'}
   assert.equal('body' in stage([],[row],today).all[0],false)
 })
+
+test('Amazon grocery channels keep distinct sources and Prime conditions',()=>{
+ const a={...ad,banner:'Amazon Fresh',source_url:'https://www.amazon.com/fmc/deals?almBrandId=QW1hem9uIEZyZXNo'}
+ const b={...ad,banner:'Whole Foods Market',source_url:'https://www.wholefoodsmarket.com/sales-flyer?store-id=10580',terms:'Prime member',audience:'member'}
+ assert.equal(stage([], [a,b],today).ready.length,2)
+ for(const row of [{...b,audience:'public'},{...a,source_url:b.source_url},{...a,source_url:a.source_url+'&id=1'}])assert.throws(()=>stage([], [row],today))
+})

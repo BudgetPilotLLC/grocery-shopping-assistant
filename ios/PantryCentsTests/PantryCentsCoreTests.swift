@@ -230,6 +230,28 @@ final class PantryCentsCoreTests: XCTestCase {
         }
     }
 
+    func testFreshOrder() {
+        let text = """
+        Order Details fresh
+        Ordered November 3, 2025
+        Orlando FL 32818
+        Item(s) Subtotal: $35.44
+        Items in your order (4)
+        365 by Whole Foods Market Pretzels 24 oz $10.44
+        Qty: 2
+        Chicken breast $25.00
+        Qty: 2
+        Weight: 8.96 lb ($2.79/lb)
+        """
+        let items = DeliveryLine.parse(text)
+        XCTAssertEqual(items.first?.banner,"Amazon Fresh")
+        XCTAssertEqual(items.first?.unit_cents,522)
+        XCTAssertEqual(items.last?.unit_cents,279)
+        XCTAssertEqual(items.last?.basis,"lb")
+        XCTAssertEqual(DeliveryLine.parse(text.replacingOccurrences(of:"Details fresh",with:"Details Whole Foods Market")).first?.banner,"Whole Foods Market")
+        XCTAssertTrue(DeliveryLine.parse(text.replacingOccurrences(of:"35.44",with:"35.45")).isEmpty)
+        XCTAssertTrue(DeliveryLine.parse(text.replacingOccurrences(of:"(4)",with:"(3)")).isEmpty)
+    }
     func testReceiptPhotoRecognition() throws {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 250)).image { canvas in
             UIColor.white.setFill()

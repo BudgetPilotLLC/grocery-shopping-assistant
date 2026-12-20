@@ -118,3 +118,22 @@ test('audit accepts exact reviewed names with the correct pack and no UPC',()=>{
  assert.equal(run({...row,package_qty:0.5}),1)
  assert.equal(run({...row,package_qty:0.75}),0)
 })
+
+import {wholeFoodsDeals} from '../scripts/collect-ads.mjs'
+import {stage} from '../scripts/ad-queue.mjs'
+test('Whole Foods stages the public price separately from Prime',()=>{
+ const day='2026-12-19'
+ const html='Winter Park North Valid 12/16 - 12/24 Exp. 12/24 Sale Bug Organic Apples * $3.29/lb with Prime $3.66/lb $3.99/lb View All'
+ const rows=wholeFoodsDeals(html,day)
+ assert.equal(stage([],rows,day).ready[0].cents,366)
+ assert.equal(wholeFoodsDeals(html,'2026-12-25').length,0)
+ assert.equal(wholeFoodsDeals(html.replace('Organic Apples','Apples or Pears'),day).length,0)
+})
+
+import {freshLeads} from '../scripts/collect-ads.mjs'
+test('Fresh discovery requires matching price displays and cannot stage without evidence',()=>{
+ const leads=freshLeads(' $1.92 $ 1 . 92 Amazon Grocery Pretzels 16 oz $4.79 $ 4 . 78 Bad 12 oz $2.10 $ 2 . 10 ')
+ assert.equal(leads.length,1)
+ assert.equal(leads[0].cents,192)
+ assert.throws(()=>stage([],leads,'2026-12-19'))
+})

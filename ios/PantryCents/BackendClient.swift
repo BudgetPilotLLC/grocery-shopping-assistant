@@ -256,7 +256,7 @@ struct LocalBranch: Decodable, Equatable, Identifiable {
     static func market(_ zip: String) -> String? {
         guard zip.range(of: #"^[0-9]{5}$"#, options: .regularExpression) != nil else { return nil }
         if zip.hasPrefix("328") || ["34761","34734","34787","32703","32789","32792"].contains(zip) {
-            return "(zip.like.328*,zip.eq.34761)"
+            return "(zip.like.328*,zip.eq.34761,zip.eq.32789)"
         }
         if zip.hasPrefix("336") { return "(zip.like.336*)" }
         return nil
@@ -295,7 +295,9 @@ extension BackendClient {
               !userAccessToken.isEmpty else { throw BackendClientError.missingBaseURL }
         var parts = URLComponents(url: root.appendingPathComponent("rest/v1/" + table), resolvingAgainstBaseURL: false)!
         var params = [URLQueryItem(name: "or", value: market)]
-        if table == "stores" {
+        if table == "personal_grocery_history" {
+            params = [.init(name:"zip",value:"eq." + zip),.init(name:"order",value:"purchased.desc,product"),.init(name:"limit",value:"500")]
+        } else if table == "stores" {
             params += [.init(name: "provider", value: "eq.pantrycents"), .init(name: "region", value: "eq.FL"),
                        .init(name: "select", value: "provider_store_id,banner,name,zip")]
         } else {
