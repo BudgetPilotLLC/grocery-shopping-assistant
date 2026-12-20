@@ -240,6 +240,16 @@ final class PantryCentsCoreTests: XCTestCase {
         XCTAssertEqual(ScanDraft.lines("Apples 2 lb 32 oz 3.99").first?.size,"")
     }
 
+    func testWholeFoodsPilotBasket() {
+        let branch = LocalBranch(provider_store_id:"whole-foods-10580",banner:"Whole Foods Market",name:"Winter Park North",zip:"32789")
+        let values = [("Cauliflower",4.43,"ct"),("Honeycrisp Apples",3.66,"lb"),("Navel Oranges",2.54,"lb"),("Granny Smith Apples",2.77,"lb"),("Pomegranate",4.43,"ct")]
+        let offers = values.compactMap { name, price, unit in
+            LocalPrice(store_key:branch.id,banner:branch.banner,zip:branch.zip,upc:"",product_name:"Organic "+name,package_unit:unit,source:"weekly_ad",captured_at:"2026-12-20T13:23:08.839635+00:00",expires_at:"2099-12-25T05:00:00+00:00",price:price,package_qty:1).offer(at:branch,shoppingZIP:"32818",now:Date(timeIntervalSince1970:1800000000))
+        }
+        let basket = PricingEngine.analyze(text:values.map{$0.0}.joined(separator:"\n"),catalog:offers,stores:[branch.banner],zip:"32818")
+        XCTAssertEqual(basket.matchedCount,5)
+        XCTAssertEqual(basket.splitTotal,17.83,accuracy:0.001)
+    }
     func testFreshOrder() {
         let text = """
         Order Details fresh

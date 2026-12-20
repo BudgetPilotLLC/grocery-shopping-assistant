@@ -1,6 +1,14 @@
 # Weekly and monthly grocery ads
 
-The daily Codex device automation researches a sample of grocery prices for private review. This computer and Codex run the collection. Supabase is needed only for import. No public display or automatic conversion to store prices. No retailer API credentials required.
+The daily Codex device automation researches a sample of grocery prices for private review. This computer and Codex run the collection. Supabase is needed only for import. Only the database verification trigger can convert a twice-checked Winter Park North offer to a shared price. No retailer API credentials required.
+
+## Verified store offers
+
+Check the Winter Park North flyer for store 10580 every day. Compare the candidates in the coverage file with the dated public flyer, verifying the unit, nonmember price and Prime price separately. Stage only matching offers via the private ad queue, then send those ready leads through collect_ads. Never advance the checked date without another source check. Repeated imports on the same date do not qualify.
+
+The database requires identical terms, price, product, dates and unit on different Eastern dates. Only the public price can enter the app. A changed or dismissed lead ends the previous snapshot. Check public.fl_current_prices for whole-foods-10580 after import. Report discrepancies without editing snapshots directly. The five-store coverage score excludes this additional store.
+
+Receipt retries use the existing verified repeat rules. After correcting a size hint from direct evidence, the database retries the row. Missing sizes, ambiguous matches, conditional lines and BOGOs stay out of automatic approval. Never use private delivery history as shared evidence.
 
 ## Start each daily run here
 
