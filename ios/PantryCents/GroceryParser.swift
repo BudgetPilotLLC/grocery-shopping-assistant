@@ -91,14 +91,76 @@ enum GroceryParser {
         "ct",
     ]
 
-    static func milkSuggestions(_ query: String) -> [String] {
-        let text = query.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
-        let kinds = ["milk", "whole milk", "skim milk", "nonfat milk", "fat free milk", "fat-free milk",
-                     "low fat milk", "low-fat milk", "reduced fat milk", "reduced-fat milk",
-                     "1% milk", "2% milk", "organic milk", "organic whole milk", "lactose-free milk",
-                     "almond milk", "soy milk", "oat milk", "chocolate milk"]
-        guard kinds.contains(text) else { return [] }
-        return ["1 gallon " + text, "1/2 gallon " + text]
+    // Match the longest grocery name first so "peanut butter" wins over "butter".
+    private static let shoppingSizes: [(names: [String], sizes: [String])] = [
+        (["milk","whole milk","skim milk","oat milk","almond milk","soy milk","chocolate milk"], ["1 gallon","1/2 gallon"]),
+        (["coconut milk","evaporated milk","condensed milk"], ["12 oz","14 oz"]),
+        (["milk powder","powdered milk","milk chocolate","chocolate chips","cocoa powder"], ["8 oz","16 oz"]),
+        (["egg","eggs"], ["12 ct","18 ct"]),
+        (["egg whites","half and half","heavy cream","whipping cream","creamer"], ["16 fl oz","32 fl oz"]),
+        (["yogurt","yoghurt"], ["6 oz","32 oz"]),
+        (["cream cheese","sour cream","cottage cheese","butter","cheese","mozzarella","cheddar","parmesan","tofu"], ["8 oz","16 oz"]),
+        (["peanut butter","almond butter","jelly","jam","honey"], ["16 oz","32 oz"]),
+        (["bread","sourdough","rye bread","wheat bread"], ["16 oz","20 oz"]),
+        (["tortillas","buns","rolls"], ["8 ct","12 ct"]),
+        (["bagels","muffins","donuts","doughnuts"], ["6 ct","12 ct"]),
+        (["chicken","breast","breasts","thighs","wings","drumsticks","beef","steak","steaks","pork","chops","turkey","sausage","lamb","salmon","fish","shrimp","tilapia","cod","meat","ribs"], ["1 lb","2 lb"]),
+        (["bacon","ham","deli turkey","lunch meat","hot dogs"], ["8 oz","16 oz"]),
+        (["banana","bananas","apple","apples","oranges","grapes","pears","peaches","tomatoes","carrots","onions","broccoli","asparagus","zucchini","green beans"], ["1 lb","2 lb"]),
+        (["potatoes","sweet potatoes","rice","flour","sugar"], ["2 lb","5 lb"]),
+        (["berries","blueberries","raspberries","blackberries"], ["6 oz","12 oz"]),
+        (["strawberries","frozen fruit","frozen vegetables","peas","corn"], ["12 oz","16 oz"]),
+        (["spinach","kale","greens","salad","mushrooms"], ["5 oz","10 oz"]),
+        (["beans","chickpeas","tomato sauce","diced tomatoes","soup"], ["15 oz","30 oz"]),
+        (["coffee beans","coffee","tea","nuts","almonds","cashews","raisins","granola","cereal","oats","oatmeal"], ["12 oz","24 oz"]),
+        (["pasta","spaghetti","macaroni","noodles","lentils","quinoa"], ["16 oz","32 oz"]),
+        (["pasta sauce","marinara","salsa","ketchup","mustard","mayonnaise","dressing"], ["16 oz","24 oz"]),
+        (["chips","crackers","cookies","popcorn","pretzels","snacks"], ["8 oz","16 oz"]),
+        (["juice","lemonade","iced tea"], ["52 fl oz","64 fl oz"]),
+        (["water","drinking water","spring water"], ["1 gallon","1/2 gallon"]),
+        (["soda","cola","coke","pepsi","seltzer","sparkling water","beer"], ["6 ct","12 ct"]),
+        (["oil","vinegar","broth","stock","dish soap","shampoo","conditioner"], ["16 fl oz","32 fl oz"]),
+        (["ice cream","sorbet"], ["1 pint","1 quart"]),
+        (["toilet paper","paper towels"], ["6 ct","12 ct"]),
+        (["trash bags","garbage bags","sandwich bags","diapers","wipes"], ["30 ct","60 ct"]),
+        (["dog food","cat food"], ["3 lb","5 lb"])
+    ]
+
+    static func grocerySuggestions(_ query: String, matches: [ProductSearchResult] = []) -> [String] {
+        let text = query.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let key = text.lowercased()
+        guard text.contains(where: \.isLetter), text.count >= 2,
+              !query.contains(where: \.isNewline),
+              key.range(of: #"^(?:\d+(?![\d%])\b|a |an |one |two |three |four |five |six |seven |eight |nine |ten |twelve |half |dozen |gallon |[¼½¾])|\b\d+(?:[./]\d+)?\s*(?:fl oz|oz|lb[s]?|kg|g|ml|l|liters?|gal(?:lons?)?|ct|count|pack[s]?|qt|pt)\b|\s(?:x\s*)?\d+$"#, options: .regularExpression) == nil
+        else { return [] }
+
+        var sizes = [String]()
+        var longest = 0
+        for rule in shoppingSizes {
+            for name in rule.names where name.count > longest && (key == name || key.hasSuffix(" " + name)) {
+                longest = name.count
+                sizes = rule.sizes
+            }
+        }
+        // Use known package sizes for less common products. Never infer a price.
+        if sizes.isEmpty {
+            let words = tokenize(text)
+            for match in matches where !words.isEmpty && words.isSubset(of: tokenize(match.name)) {
+                let (quantity, unit) = PricingEngine.packageSize(match.packageDescription)
+                guard ["oz","lb","gal","fl_oz","ct","g","kg","pt","qt"].contains(unit) else { continue }
+                let amount = String(quantity).replacingOccurrences(of: #"[.]0$"#, with: "", options: .regularExpression)
+                let size = amount + " " + unit.replacingOccurrences(of: "_", with: " ")
+                if !sizes.contains(size) { sizes.append(size) }
+                if sizes.count == 2 { break }
+            }
+        }
+        if sizes.isEmpty { sizes = ["1 ct","2 ct"] }
+        return sizes.compactMap { size in
+            let line = size + " " + text
+            guard line.count <= PantryInput.maxGroceryItemLength, let parsed = parseLine(line),
+                  parsed.name == text else { return nil }
+            return line
+        }
     }
 
     static func parseNoteText(_ text: String) -> [GroceryItem] {
@@ -146,7 +208,7 @@ enum GroceryParser {
     private static func cleanLine(_ line: String) -> String {
         var cleaned = line.trimmingCharacters(in: .whitespacesAndNewlines)
         cleaned = cleaned.replacingOccurrences(
-            of: #"^\s*(?:[-*+]|[0-9]+[.)]|[a-zA-Z][.)]|\[\s?\]|\[[xX]\]|☐|☑|✓|•)\s*"#,
+            of: #"^\s*(?:[-*+]|[0-9]+[.)](?![0-9])|[a-zA-Z][.)]|\[\s?\]|\[[xX]\]|☐|☑|✓|•)\s*"#,
             with: "",
             options: .regularExpression
         )

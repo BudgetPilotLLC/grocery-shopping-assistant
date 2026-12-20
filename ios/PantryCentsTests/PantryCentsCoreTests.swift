@@ -42,16 +42,42 @@ private final class OrlandoFeed: URLProtocol {
 }
 final class PantryCentsCoreTests: XCTestCase {
 
+    func testGrocerySuggestionsWorkAcrossAisles() throws {
+        let examples: [(String, [String])] = [
+            ("eggs", ["12 ct","18 ct"]), ("organic chicken breasts", ["1 lb","2 lb"]),
+            ("brown rice", ["2 lb","5 lb"]), ("bananas", ["1 lb","2 lb"]),
+            ("orange juice", ["52 fl oz","64 fl oz"]), ("wheat bread", ["16 oz","20 oz"]),
+            ("peanut butter", ["16 oz","32 oz"]), ("milk chocolate", ["8 oz","16 oz"]),
+            ("paper towels", ["6 ct","12 ct"]), ("Dragon fruit", ["1 ct","2 ct"])
+        ]
+        for (name, sizes) in examples {
+            let choices = GroceryParser.grocerySuggestions(name)
+            XCTAssertEqual(choices, sizes.map { $0 + " " + name }, name)
+            for choice in choices {
+                let item = try XCTUnwrap(GroceryParser.parseLine(choice))
+                XCTAssertEqual(item.name, name)
+                XCTAssertTrue(GroceryParser.grocerySuggestions(choice).isEmpty)
+            }
+        }
+        let result = ProductSearchResult(offer: CatalogOffer(store: "Publix", product: "Red lentil crisps",
+            category: "Snacks", aliases: [], sizeQuantity: 4.5, sizeUnit: "oz", packageDescription: "4.5 oz",
+            price: 2, servings: 0, url: "", affiliateURL: "", storeProductID: "", provider: "", lastUpdated: "",
+            zip: "32818", notes: ""), score: 1)
+        XCTAssertEqual(GroceryParser.grocerySuggestions("lentil crisps", matches: [result]), ["4.5 oz lentil crisps"])
+        XCTAssertEqual(GroceryParser.parseLine("4.5 oz lentil crisps")?.quantity, 4.5)
+        XCTAssertTrue(GroceryParser.grocerySuggestions("3 boxes crackers").isEmpty)
+    }
+
     func testMilkSuggestionsPreserveTypeAndParseQuantities() {
-        XCTAssertEqual(GroceryParser.milkSuggestions("  MILK "), ["1 gallon milk", "1/2 gallon milk"])
+        XCTAssertEqual(GroceryParser.grocerySuggestions("  MILK "), ["1 gallon MILK", "1/2 gallon MILK"])
         for type in ["milk","whole milk","2% milk","almond milk"] {
-            let rows = GroceryParser.milkSuggestions(type).compactMap(GroceryParser.parseLine)
+            let rows = GroceryParser.grocerySuggestions(type).compactMap(GroceryParser.parseLine)
             XCTAssertEqual(rows.map(\.quantity), [1,0.5])
             XCTAssertEqual(rows.map(\.unit), ["gal","gal"])
             XCTAssertEqual(rows.map(\.name), [type,type])
         }
-        for query in ["milk chocolate","1 gallon milk","milk 1/2 gal","milk powder","eggs",""] {
-            XCTAssertTrue(GroceryParser.milkSuggestions(query).isEmpty)
+        for query in ["1 gallon milk","milk 1/2 gal","2 lb chicken","eggs 12 ct","rice x2",""] {
+            XCTAssertTrue(GroceryParser.grocerySuggestions(query).isEmpty)
         }
     }
 

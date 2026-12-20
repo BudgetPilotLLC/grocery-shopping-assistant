@@ -867,7 +867,7 @@ private struct ProductSearchChoices: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            let sizes = GroceryParser.milkSuggestions(cleanedQuery)
+            let sizes = GroceryParser.grocerySuggestions(cleanedQuery, matches: matches)
             if !sizes.isEmpty {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { sizeButtons(sizes) }.fixedSize(horizontal: true, vertical: false)
