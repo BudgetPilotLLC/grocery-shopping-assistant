@@ -373,3 +373,46 @@ struct DeliveryLine: Codable {
         return rows
     }
 }
+
+struct GroceryBudget {
+    struct Quote {
+        let item, source: String
+        let cents: Int
+    }
+    static func key(_ text: String) -> String {
+        text.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+    static func recent(_ orders: [DeliveryLine]) -> [DeliveryLine] {
+        let groups = Dictionary(grouping: orders.filter { $0.basis == "ordered package" && !$0.pack.isEmpty && !$0.product.isEmpty }) {
+            key($0.product + " " + $0.pack)
+        }
+        return groups.values.compactMap { group -> DeliveryLine? in
+            guard let newest = group.max(by: { $0.purchased < $1.purchased }), newest.checkedPrice,
+                  group.filter({ $0.purchased == newest.purchased }).allSatisfy({ $0.checkedPrice && $0.unit_cents == newest.unit_cents }) else { return nil }
+            return newest
+        }.sorted { ($0.purchased,$0.product,$0.pack) > ($1.purchased,$1.product,$1.pack) }
+    }
+    static func quotes(_ entries: [GroceryListEntry], orders: [DeliveryLine], region: [RegionEstimate]) -> [Quote] {
+        var prices = [String:Quote]()
+        for line in recent(orders) {
+            let name = line.product + " " + line.pack
+            prices[key(name)] = Quote(item:name,source:line.banner + " · paid " + line.purchased,cents:line.unit_cents)
+        }
+        return entries.filter { !$0.isChecked }.compactMap { entry in
+            let k = key(entry.text)
+            if let paid = prices[k] { return paid }
+            let matches = region.filter { row in
+                let parts = row.label.components(separatedBy: " · ")
+                guard parts.count == 2 else { return false }
+                let name = key(parts[0])
+                let unit = key(parts[1]).replacingOccurrences(of:" per ",with:" ")
+                let pack = unit.hasPrefix("per ") ? "1 " + unit.dropFirst(4) : unit
+                let short = pack.hasSuffix(" package") ? String(pack.dropLast(8)) : pack
+                return [name+" "+pack,pack+" "+name,name+" "+short,short+" "+name].contains(k) ||
+                    (name == "bananas" && short == "1 lb" && k == "bananas")
+            }
+            guard matches.count == 1, let row = matches.first else { return nil }
+            return Quote(item:row.label,source:"USDA Southeast · " + row.reported,cents:row.cents)
+        }
+    }
+}

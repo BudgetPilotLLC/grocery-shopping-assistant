@@ -288,7 +288,7 @@ final class PantryViewModel {
         let zip = zipCode
         let orders: [DeliveryLine]? = try? await client.localRows("personal_grocery_history", zip: zip)
         let rows: [LocalPrice]? = try? await client.localRows("fl_receipt_history", zip: zip)
-        guard request == historyRequest, showHistory, !Task.isCancelled else { return }
+        guard request == historyRequest, !Task.isCancelled else { return }
         historyError = [orders == nil ? "Delivery history unavailable." : "", rows == nil ? "Store history unavailable." : ""].filter { !$0.isEmpty }.joined(separator: " ")
         deliveries = orders ?? []
         history = (rows ?? []).filter { row in

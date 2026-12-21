@@ -1324,9 +1324,60 @@ private struct ReceiptHistory: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .task(id: model.showHistory) {
-            if model.showHistory { await model.loadHistory() }
+        .task(id: model.zipCode + (model.showHistory ? "open" : "closed")) {
+            await model.loadHistory()
         }
+    }
+}
+
+private struct PlanningPrices: View {
+    @Bindable var model: PantryViewModel
+    @State private var search = ""
+    var body: some View {
+        let orders = GroceryBudget.recent(model.deliveries)
+        let lines = GroceryBudget.quotes(model.activeEntries, orders: orders, region: model.regional)
+        let active = Set(model.activeEntries.map { GroceryBudget.key($0.text) })
+        VStack(alignment:.leading, spacing:12) {
+            if !lines.isEmpty {
+                Text("Planning subtotal").font(.headline)
+                Text((Double(lines.reduce(0) { $0 + $1.cents }) / 100).formattedCurrency).font(.title.bold())
+                Text(String(lines.count) + " of " + String(model.activeEntries.count) + " items · past purchases or regional averages. Excludes unmatched items, fees and tax.").font(.footnote)
+                DisclosureGroup("See price breakdown") {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        HStack {
+                            VStack(alignment:.leading) {
+                                Text(line.item)
+                                Text(line.source).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text((Double(line.cents)/100).formattedCurrency)
+                        }.padding(.vertical,4)
+                    }
+                }
+            }
+            if !orders.isEmpty {
+                Text("Buy again").font(.headline)
+                Text("Your last price per package. Today's price may differ.").font(.caption)
+                TextField("Search your purchases",text:$search).textFieldStyle(.roundedBorder)
+                ForEach(Array(orders.filter { search.isEmpty || $0.product.localizedCaseInsensitiveContains(search) }.prefix(5).enumerated()),id: \.offset) { _, order in
+                    let item = order.product + " " + order.pack
+                    let added = active.contains(GroceryBudget.key(item))
+                    HStack {
+                        VStack(alignment:.leading) {
+                            Text(item).font(.subheadline)
+                            Text(order.banner + " · " + order.purchased).font(.caption)
+                        }
+                        Spacer()
+                        Text((Double(order.unit_cents)/100).formattedCurrency).monospacedDigit()
+                        Button { model.addListItem(item) } label: {
+                            Image(systemName: added ? "checkmark.circle.fill" : "plus.circle.fill").font(.title2).frame(width:44,height:44)
+                        }.disabled(added || model.listEntries.count >= PantryInput.maxGroceryListItems || item.count > PantryInput.maxGroceryItemLength)
+                        .accessibilityLabel((added ? "On list " : "Add ") + item)
+                    }
+                }
+            }
+        }.frame(maxWidth:.infinity,alignment:.leading)
+        .padding().background(.thinMaterial,in:RoundedRectangle(cornerRadius:16))
     }
 }
 
@@ -1365,7 +1416,12 @@ private struct CompareView: View {
         ScrollView {
             VStack(spacing: 16) {
                 if !model.isDemoPricing { LivePricePanel(model: model) }
-                if !model.isDemoPricing { ReceiptHistory(model: model) }
+                if !model.isDemoPricing {
+                    if !model.deliveries.isEmpty || !GroceryBudget.quotes(model.activeEntries, orders: [], region: model.regional).isEmpty {
+                        PlanningPrices(model:model)
+                    }
+                    ReceiptHistory(model: model)
+                }
                 if !model.isDemoPricing && !model.regional.isEmpty { RegionalGuide(rows: model.regional) }
                 Button(model.comparingBasket ? "Checking…" : "Check basket total") {
                     Task {

@@ -83,6 +83,19 @@ final class PantryCentsCoreTests: XCTestCase {
         }
     }
 
+    func testPlanningPricesStaySeparate() {
+        func order(_ cents:Int, _ day:String, _ review:Bool=false) -> DeliveryLine {
+            DeliveryLine(banner:"Amazon Fresh",zip:"32818",purchased:day,product:"Whole milk",pack:"1 gal",basis:"ordered package",quantity:2,line_cents:2*cents,unit_cents:cents,review:review)
+        }
+        let paid = order(399,"2026-12-14")
+        let region = RegionEstimate(label:"Bananas · per lb",reported:"2026-12-18",cents:59,ads:40,page:12)
+        let items = ["Whole milk 1 gal","Whole milk 0.5 gal","Bananas","2 lb bananas","Milk"].map { GroceryListEntry(text:$0) } + [GroceryListEntry(text:"1 lb bananas",isChecked:true)]
+        let prices = GroceryBudget.quotes(items,orders:[paid,order(499,"2026-12-01")], region:[region])
+        XCTAssertEqual(prices.map { $0.cents },[399,59])
+        XCTAssertTrue(GroceryBudget.recent([paid,order(299,paid.purchased)]).isEmpty)
+        XCTAssertTrue(GroceryBudget.recent([paid,order(499,"2026-12-15",true)]).isEmpty)
+    }
+
     func testPrivateDigitalTextAndRegionalData() {
         XCTAssertNil(ScanDraft.digitalText("Email only"))
         XCTAssertNil(ScanDraft.digitalText("<html>\nSubtotal $2.00"))
