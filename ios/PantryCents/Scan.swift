@@ -3,6 +3,7 @@ import Vision
 import VisionKit
 import PhotosUI
 import PDFKit
+import ImageIO
 import UniformTypeIdentifiers
 import AVFoundation
 
@@ -143,7 +144,7 @@ struct ScanView: View {
                 cameraIntent = nil
             }.ignoresSafeArea()
         }
-        .fileImporter(isPresented: $importingPDF, allowedContentTypes: [.pdf]) { result in
+        .fileImporter(isPresented: $importingPDF, allowedContentTypes: [.pdf, .plainText, .image]) { result in
             guard case let .success(url) = result, isCurrentUser, receiptMode, !busy else { return }
             let capture = intent
             Task {
@@ -155,7 +156,30 @@ struct ScanView: View {
                 }
                 defer { url.stopAccessingSecurityScopedResource() }
                 guard let bytes = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                      bytes <= 15000000, let pdf = PDFDocument(url: url), !pdf.isLocked,
+                      bytes > 0, bytes <= 15000000 else { message = "Choose a receipt under 15 MB."; return }
+                summary = ""
+                retryRows = []
+                let kind = try? url.resourceValues(forKeys: [.contentTypeKey]).contentType
+                if kind?.conforms(to: .plainText) == true {
+                    guard bytes <= 100000, let text = try? String(contentsOf: url, encoding: .utf8),
+                          let receipt = ScanDraft.digitalText(text) else {
+                        message = "Choose a plain-text receipt with item prices and a subtotal."
+                        return
+                    }
+                    await parse(receipt, capture: capture)
+                    return
+                }
+                if kind?.conforms(to: .image) == true {
+                    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                          let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                            kCGImageSourceCreateThumbnailFromImageAlways: true,
+                            kCGImageSourceCreateThumbnailWithTransform: true,
+                            kCGImageSourceThumbnailMaxPixelSize: 2400
+                          ] as CFDictionary) else { message = "Could not read that image."; return }
+                    await read([UIImage(cgImage:image)], capture:capture)
+                    return
+                }
+                guard let pdf = PDFDocument(url:url), !pdf.isLocked,
                       (1...8).contains(pdf.pageCount) else {
                     message = "Choose an unlocked receipt PDF up to 8 pages and 15 MB."
                     return
@@ -228,7 +252,7 @@ struct ScanView: View {
             }
             if receiptMode {
                 Button { importingPDF = true } label: {
-                    Label("Import receipt PDF", systemImage: "doc.text")
+                    Label("Import PDF, image or text receipt", systemImage: "doc.text")
                 }
                 Button(privateScan ? "Switch to price sharing" : "Scan privately instead") { privateScan.toggle() }
                     .font(.footnote)

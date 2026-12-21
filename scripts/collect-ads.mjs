@@ -98,20 +98,7 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
  const report=collect(dir,today)
  if(process.argv.includes('--check-links')){
    try{report.openPrices=await nearby(today)}catch{report.openPrices={unavailable:true}}
-   await Promise.all(report.retailers.map(async row=>{
-     try{
-       const flyer=row.banner==='Whole Foods Winter Park North'
-       const response=await fetch(row.url,{method:flyer||row.banner.startsWith('Amazon Fresh')||row.banner==='Whole Foods monthly'?'GET':'HEAD',redirect:'manual',signal:AbortSignal.timeout(8000)})
-       row.http=response.status
-       if(flyer&&response.ok){
-         const html=await response.text()
-         row.possibleWindows=flyerWindows(html,today)
-         row.candidates=wholeFoodsDeals(html,today)
-       }else if(row.banner==='Amazon Fresh online'&&response.ok){
-         row.discoveryOnly=freshLeads(await response.text())
-       }else await response.body?.cancel()
-     }catch{row.http='unavailable'}
-   }))
+   for(const row of report.retailers)row.http='paused pending permission'
  }
  writeFileSync(join(dir,'coverage-'+today+'.json'),JSON.stringify(report,null,2))
  console.log(report)

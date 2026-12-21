@@ -1330,6 +1330,33 @@ private struct ReceiptHistory: View {
     }
 }
 
+private struct RegionalGuide: View {
+    let rows: [RegionEstimate]
+    @State private var query = ""
+    var body: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("USDA Southeast advertised averages · " + (rows.first?.reported ?? ""))
+                    .font(.caption.bold())
+                Text("Regional estimates only. Excluded from store totals and savings.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                TextField("Filter produce and groceries", text: $query)
+                    .textFieldStyle(.roundedBorder)
+                ForEach(rows.filter { query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) }) { row in
+                    HStack {
+                        Text(row.label).font(.subheadline)
+                        Spacer()
+                        Text((Double(row.cents)/100).formattedCurrency).monospacedDigit()
+                    }
+                }
+                Link("USDA Market News · Report 3324", destination: URL(string:"https://mymarketnews.ams.usda.gov/viewReport/3324")!)
+            }.padding(.top, 8)
+        } label: {
+            Label("Regional price guide", systemImage:"chart.bar").font(.headline)
+        }.padding().background(.thinMaterial, in: RoundedRectangle(cornerRadius:16))
+    }
+}
+
 private struct CompareView: View {
     @Bindable var model: PantryViewModel
     let account: AccountViewModel
@@ -1339,6 +1366,7 @@ private struct CompareView: View {
             VStack(spacing: 16) {
                 if !model.isDemoPricing { LivePricePanel(model: model) }
                 if !model.isDemoPricing { ReceiptHistory(model: model) }
+                if !model.isDemoPricing && !model.regional.isEmpty { RegionalGuide(rows: model.regional) }
                 Button(model.comparingBasket ? "Checking…" : "Check basket total") {
                     Task {
                         await model.compareBasket(session: account.activeSession, configuration: account.configuration)

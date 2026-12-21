@@ -1,13 +1,14 @@
 import {readFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import {resolve} from 'node:path'
+import {pilot} from './pilot-catalog.mjs'
 import {barcode,locations} from './orlando-sources.mjs'
 
 // Input is a deliberately minimal, opt-in transcription. Never pass receipt images or payment data.
 export function receiptReview(batch,refs,now=new Date()){
  if(batch?.consent!==true||!Array.isArray(batch.items)||batch.items.length<1||batch.items.length>50)
    throw Error('Confirm sharing of 1-50 redacted lines')
- const store=locations().find(s=>s.key===batch.store)
+ const store=[...pilot,...locations()].find(s=>s.key===batch.store)
  if(!store||!['Walmart','Publix','ALDI','Winn-Dixie'].includes(store.banner)||batch.zip!==store.zip||batch.address!==store.street)
    throw Error('Check branch number, address and ZIP')
  const day=batch.day

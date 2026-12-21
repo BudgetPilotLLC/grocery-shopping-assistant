@@ -137,3 +137,10 @@ test('Fresh discovery requires matching price displays and cannot stage without 
  assert.equal(leads[0].cents,192)
  assert.throws(()=>stage([],leads,'2026-12-19'))
 })
+test('Good Homes Plaza requires the exact Ocoee location, consent and no promotion',()=>{
+ const home={store:'publix-405',zip:'34761',address:'8863 W Colonial Dr'}
+ assert.equal(check(home).batch.store,home.store)
+ assert.throws(()=>check({...home,zip:'32818'}))
+ assert.throws(()=>check({...home,consent:false}))
+ assert.equal(check({...home,items:[{...line,unconditional:false}]}).batch,undefined)
+})

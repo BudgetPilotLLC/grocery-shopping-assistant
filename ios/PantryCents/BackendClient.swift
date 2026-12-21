@@ -248,6 +248,16 @@ private struct ErrorResponse: Decodable {
     let error: String
 }
 
+struct RegionEstimate: Codable, Identifiable {
+    let label, reported: String
+    let cents, ads, page: Int
+    var id: String { label }
+    static func latest(_ rows: [Self]) -> [Self] {
+        guard let date = rows.map({ $0.reported }).max() else { return [] }
+        return rows.filter { $0.reported == date && $0.cents > 0 && $0.ads >= 10 }
+    }
+}
+
 struct LocalBranch: Decodable, Equatable, Identifiable {
     let provider_store_id, banner, name, zip: String
     var id: String { provider_store_id }
@@ -300,7 +310,9 @@ extension BackendClient {
               !userAccessToken.isEmpty else { throw BackendClientError.missingBaseURL }
         var parts = URLComponents(url: root.appendingPathComponent("rest/v1/" + table), resolvingAgainstBaseURL: false)!
         var params = [URLQueryItem(name: "or", value: market)]
-        if table == "personal_grocery_history" {
+        if table == "usda_southeast" {
+            params = [.init(name:"select",value:"label,reported,cents,ads,page"),.init(name:"order",value:"reported.desc,label"),.init(name:"limit",value:"500")]
+        } else if table == "personal_grocery_history" {
             params = [.init(name:"select",value:"banner,zip,purchased,product,pack,quantity,line_cents,unit_cents,basis,review"),.init(name:"zip",value:"eq." + zip),.init(name:"order",value:"purchased.desc,product"),.init(name:"limit",value:"500")]
         } else if table == "stores" {
             params += [.init(name: "provider", value: "eq.pantrycents"), .init(name: "region", value: "eq.FL"),

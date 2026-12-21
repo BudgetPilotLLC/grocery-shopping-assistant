@@ -83,6 +83,29 @@ final class PantryCentsCoreTests: XCTestCase {
         }
     }
 
+    func testPrivateDigitalTextAndRegionalData() {
+        XCTAssertNil(ScanDraft.digitalText("Email only"))
+        XCTAssertNil(ScanDraft.digitalText("<html>\nSubtotal $2.00"))
+        XCTAssertNotNil(ScanDraft.digitalText("Milk $2.00\r\nSubtotal $2.00"))
+        let older = RegionEstimate(label:"Apples",reported:"2026-12-11",cents:123,ads:20,page:11)
+        let newest = RegionEstimate(label:"Bananas",reported:"2026-12-18",cents:59,ads:40,page:12)
+        XCTAssertEqual(RegionEstimate.latest([older,newest]).map { $0.label }, ["Bananas"])
+    }
+
+    func testSixRetailerFeedToBasket() throws {
+        for (key, banner, zip) in [("publix-405","Publix","34761"),("walmart-4588","Walmart","32808"),
+            ("aldi-fl-32808-1768","ALDI","32808"),("winn-dixie-2269","Winn-Dixie","32826"),
+            ("sams-club-6218","Sam's Club","32818"),("amazon-fresh-delivery-32818","Amazon Fresh","32818")] {
+            let branch = LocalBranch(provider_store_id:key,banner:banner,name:"Orlando",zip:zip)
+            let row = LocalPrice(store_key:key,banner:banner,zip:zip,upc:nil,product_name:"Whole Milk",
+                package_unit:"gal",source:"weekly_ad",captured_at:"2026-12-20",expires_at:"2099-12-25T00:00:00Z",price:3.49,package_qty:1)
+            let offer = try XCTUnwrap(row.offer(at:branch,shoppingZIP:"32818"),banner)
+            let basket = PricingEngine.analyze(text:"whole milk",catalog:[offer],stores:[banner],zip:"32818")
+            XCTAssertEqual(basket.splitTotal,3.49,banner)
+            XCTAssertEqual(basket.cheapestSingleStore?.store,banner)
+            if banner == "Amazon Fresh" { XCTAssertNil(row.offer(at:branch,shoppingZIP:"32801")) }
+        }
+    }
     func testMilkComparesWholePackagesWithoutUPCs() throws {
         func row(_ name: String, _ store: String, _ qty: Double, _ price: Double) throws -> CatalogOffer {
             let b = LocalBranch(provider_store_id: store, banner: store, name: "Orlando", zip: "32818")

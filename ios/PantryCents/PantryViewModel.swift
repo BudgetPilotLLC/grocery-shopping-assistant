@@ -244,6 +244,7 @@ final class PantryViewModel {
     }
 
     private(set) var branches: [LocalBranch] = []
+    private(set) var regional: [RegionEstimate] = []
     private(set) var deliveries: [DeliveryLine] = []
     private(set) var historyError = ""
     private(set) var loadingHistory = false
@@ -255,7 +256,7 @@ final class PantryViewModel {
         deliveries = []
         history = []
         showHistory = false
-        localPrices = []
+        localPrices = []; regional = []
     }
     var showHistory = false
     private(set) var history: [LocalPrice] = []
@@ -342,12 +343,15 @@ final class PantryViewModel {
                 let prices: [LocalPrice] = try await client.localRows("fl_current_prices", zip: zipCode)
                 guard current() else { return }
                 localPrices = prices
+                let estimates: [RegionEstimate] = (try? await client.localRows("usda_southeast", zip: zipCode)) ?? []
+                guard current() else { return }
+                regional = RegionEstimate.latest(estimates)
                 history = []
                 if showHistory { await loadHistory(); guard current() else { return } }
             } catch {
                 guard current() else { return }
                 localFailed = true
-                localPrices = []
+                localPrices = []; regional = []
                 if showHistory { await loadHistory(); guard current() else { return } }
             }
         }
@@ -639,6 +643,7 @@ final class PantryViewModel {
     }
 
     private func invalidateLivePrices() {
+        regional = []
         refreshID = UUID()
         isRefreshingLivePrices = false
         remoteProductSearchResults = []

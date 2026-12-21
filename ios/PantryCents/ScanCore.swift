@@ -12,6 +12,14 @@ struct ScanAuthorization: Equatable {
 }
 
 struct ScanDraft: Equatable, Identifiable {
+    static func digitalText(_ input: String) -> String? {
+        let text = input.replacingOccurrences(of: "\r\n", with: "\n")
+        guard text.utf8.count <= 100000, !text.contains("\0"),
+              text.split(separator:"\n").count <= 1200,
+              text.range(of: #"(?im)^\s*(?:items? )?sub ?total\s*:?\s*\$?\d+\.\d{2}\s*$"#, options: .regularExpression) != nil,
+              text.range(of: #"(?i)<html|<!doctype|<script"#, options: .regularExpression) == nil else { return nil }
+        return text
+    }
     let id = UUID()
     var product = ""
     var price = ""
